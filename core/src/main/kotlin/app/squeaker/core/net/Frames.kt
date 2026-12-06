@@ -1,0 +1,91 @@
+package app.squeaker.core.net
+
+import app.squeaker.core.codec.BinReader
+import app.squeaker.core.codec.BinWriter
+import app.squeaker.core.codec.CodecException
+import app.squeaker.core.model.DeliveryState
+import app.squeaker.core.model.FileManifest
+import app.squeaker.core.model.Presence
+
+/** Everything two peers can say to each other once the secure channel is up. */
+sealed class Frame {
+    data class Profile(val displayName: String, val presence: Presence, val personalMessage: String, val endpoints: List<String>) : Frame()
+    data class Text(val id: String, val timestamp: Long, val body: String) : Frame()
+    data class Ack(val messageId: String, val state: DeliveryState) : Frame()
+    data class Typing(val active: Boolean) : Frame()
+
+    /** MSN Messenger's Nudge: shakes the other person's chat window and plays a buzz. */
+    data class Nudge(val id: String, val timestamp: Long) : Frame()
+
+    data class FileOffer(val messageId: String, val timestamp: Long, val manifest: FileManifest) : Frame()
+    data class FileDecline(val fileId: String) : Frame()
+    data class ChunkRequest(val fileId: String, val index: Int) : Frame()
+    class ChunkData(val fileId: String, val index: Int, val data: ByteArray) : Frame()
+    data class ChunkUnavailable(val fileId: String, val index: Int) : Frame()
+
+    /** "I have (some of) this file" — lets downloaders pull pieces from several peers at once. */
+    data class Have(val fileId: String, val complete: Boolean) : Frame()
+    data class WhoHas(val fileId: String) : Frame()
+
+    data class CommunityUpdate(val descriptor: ByteArray) : Frame()
+    data class SenderKey(val communityId: String, val chain: ByteArray) : Frame()
+    data class GroupPost(val envelope: ByteArray) : Frame()
+
+    /** Gossip sync: "here are the post ids I know", so the other side sends what we are missing. */
+    data class SyncRequest(val communityId: String, val knownIds: List<String>) : Frame()
+
+    data object Ping : Frame()
+    data object Pong : Frame()
+
+    fun encode(): ByteArray {
+        val w = BinWriter()
+        when (this) {
+            is Profile -> w.byte(1).string(displayName).byte(presence.ordinal).string(personalMessage).strings(endpoints)
+            is Text -> w.byte(2).string(id).long(timestamp).string(body)
+            is Ack -> w.byte(3).string(messageId).byte(state.ordinal)
+            is Typing -> w.byte(4).bool(active)
+            is Nudge -> w.byte(5).string(id).long(timestamp)
+            is FileOffer -> w.byte(6).string(messageId).long(timestamp).bytes(manifest.encode())
+            is FileDecline -> w.byte(7).string(fileId)
+            is ChunkRequest -> w.byte(8).string(fileId).int(index)
+            is ChunkData -> w.byte(9).string(fileId).int(index).bytes(data)
+            is ChunkUnavailable -> w.byte(10).string(fileId).int(index)
+            is Have -> w.byte(11).string(fileId).bool(complete)
+            is WhoHas -> w.byte(12).string(fileId)
+            is CommunityUpdate -> w.byte(13).bytes(descriptor)
+            is SenderKey -> w.byte(14).string(communityId).bytes(chain)
+            is GroupPost -> w.byte(15).bytes(envelope)
+            is SyncRequest -> w.byte(16).string(communityId).strings(knownIds)
+            Ping -> w.byte(17)
+            Pong -> w.byte(18)
+        }
+        return w.toByteArray()
+    }
+
+    companion object {
+        fun decode(b: ByteArray): Frame {
+            val r = BinReader(b)
+            return when (val tag = r.byte()) {
+                1 -> Profile(r.string(), Presence.entries[r.byte()], r.string(), r.strings())
+                2 -> Text(r.string(), r.long(), r.string())
+                3 -> Ack(r.string(), DeliveryState.entries[r.byte()])
+                4 -> Typing(r.bool())
+                5 -> Nudge(r.string(), r.long())
+                6 -> FileOffer(r.string(), r.long(), FileManifest.decode(r.bytes()))
+                7 -> FileDecline(r.string())
+                8 -> ChunkRequest(r.string(), r.int())
+                9 -> ChunkData(r.string(), r.int(), r.bytes())
+                10 -> ChunkUnavailable(r.string(), r.int())
+                11 -> Have(r.string(), r.bool())
+                12 -> WhoHas(r.string())
+                13 -> CommunityUpdate(r.bytes())
+                14 -> SenderKey(r.string(), r.bytes())
+                15 -> GroupPost(r.bytes())
+                16 -> SyncRequest(r.string(), r.strings())
+                17 -> Ping
+                18 -> Pong
+                else -> throw CodecException("Unknown frame type $tag")
+            }
+        }
+    }
+}
