@@ -132,6 +132,9 @@ class DemoController : AppController {
 
     override fun sendFile(conversationId: String, file: File) {}
     override fun notifyTyping(conversationId: String) {}
+    override fun deleteMessage(conversationId: String, messageId: String, forEveryone: Boolean) {
+        chats[conversationId]?.update { list -> list.filterNot { it.id == messageId } }
+    }
     override fun markRead(conversationId: String) {
         contacts.update { l -> l.map { if (it.id == conversationId) it.copy(unread = 0) else it } }
     }

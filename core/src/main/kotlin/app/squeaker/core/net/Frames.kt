@@ -34,6 +34,9 @@ sealed class Frame {
     /** Gossip sync: "here are the post ids I know", so the other side sends what we are missing. */
     data class SyncRequest(val communityId: String, val knownIds: List<String>) : Frame()
 
+    /** "Delete for everyone": the author asks the other side to remove these messages. */
+    data class DeleteMessages(val messageIds: List<String>) : Frame()
+
     data object Ping : Frame()
     data object Pong : Frame()
 
@@ -56,6 +59,7 @@ sealed class Frame {
             is SenderKey -> w.byte(14).string(communityId).bytes(chain)
             is GroupPost -> w.byte(15).bytes(envelope)
             is SyncRequest -> w.byte(16).string(communityId).strings(knownIds)
+            is DeleteMessages -> w.byte(19).strings(messageIds)
             Ping -> w.byte(17)
             Pong -> w.byte(18)
         }
@@ -84,6 +88,7 @@ sealed class Frame {
                 16 -> SyncRequest(r.string(), r.strings())
                 17 -> Ping
                 18 -> Pong
+                19 -> DeleteMessages(r.strings().take(500))
                 else -> throw CodecException("Unknown frame type $tag")
             }
         }

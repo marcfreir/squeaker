@@ -62,6 +62,7 @@ fun CommunitiesScreen(
     onSelect: (communityId: String, channel: String) -> Unit,
     onCreate: () -> Unit,
     onInvite: (String) -> Unit,
+    onToast: (String) -> Unit = {},
 ) {
     val communities by controller.communities.collectAsState()
     val community = communities.firstOrNull { it.id == selectedCommunity } ?: communities.firstOrNull()
@@ -77,7 +78,7 @@ fun CommunitiesScreen(
             }
         } else {
             val channel = if (selectedChannel in community.channels) selectedChannel else community.channels.first()
-            ChannelPane(controller, community, channel, Modifier.weight(1f))
+            ChannelPane(controller, community, channel, Modifier.weight(1f), onToast)
             CommunitySidebar(controller, community, onInvite)
         }
     }
@@ -144,7 +145,7 @@ private fun CommunityList(
 }
 
 @Composable
-private fun ChannelPane(controller: AppController, community: CommunityUi, channel: String, modifier: Modifier) {
+private fun ChannelPane(controller: AppController, community: CommunityUi, channel: String, modifier: Modifier, onToast: (String) -> Unit) {
     val c = SqueakerTheme.colors
     val conv = "community/${community.id}/$channel"
     val messages by controller.messages(conv).collectAsState()
@@ -159,7 +160,13 @@ private fun ChannelPane(controller: AppController, community: CommunityUi, chann
             Pill("Sender-key encrypted", Icons.Rounded.Lock, c.surfaceAlt, c.textMuted)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
-        MessageList(messages, showAuthors = true, typingName = null, onAcceptFile = controller::acceptFile, onCancelFile = controller::cancelFile, modifier = Modifier.weight(1f))
+        // Community posts can only be deleted for yourself for now (other members keep their copies).
+        MessageActionsHost(controller, conv, onToast) { onAction ->
+            MessageList(
+                messages, showAuthors = true, typingName = null, onAcceptFile = controller::acceptFile,
+                onCancelFile = controller::cancelFile, modifier = Modifier.weight(1f), onAction = onAction,
+            )
+        }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
         Composer(
             allowNudge = false, nudgeCooldown = false, placeholder = "Message #$channel",

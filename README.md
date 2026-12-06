@@ -43,6 +43,19 @@ To try two users on one computer, start a second profile on another port:
 
 In profile 1, go to **Settings → Your identity**, copy the invite code and paste it in profile 2 under **Add contact** (and the other way round). Then send a Nudge.
 
+## Share a test build
+
+| You're on | Command | You get |
+|---|---|---|
+| Ubuntu / Debian | `./gradlew :app:packageDeb` | `app/build/compose/binaries/main/deb/squeaker_1.0.0-1_amd64.deb` (install: `sudo apt install ./squeaker_*.deb`) |
+| Any Linux | `./gradlew :app:packageTarGz` | `app/build/release/Squeaker-linux.tar.gz` (unpack, run `Squeaker/bin/Squeaker`) |
+| Windows | `gradlew.bat :app:packageMsi` | `app\build\compose\binaries\main\msi\Squeaker-1.0.0.msi` |
+| macOS | `./gradlew :app:packageDmg` | `app/build/compose/binaries/main/dmg/Squeaker-1.0.0.dmg` |
+
+Each installer bundles its own Java runtime and libsodium, so testers don't need to install anything else. Installers can only be built on their own OS. To get all three without owning three computers, push the project to GitHub and run **Actions → Build installers** (`.github/workflows/release.yml`); pushing a tag like `v1.0.0` also publishes them as a GitHub Release.
+
+The builds aren't code-signed yet, so Windows shows "Windows protected your PC" (→ **More info → Run anyway**) and macOS asks you to right-click → **Open** the first time. Signing needs a code-signing certificate (Windows) and an Apple Developer account (macOS).
+
 ## Project layout
 
 ```

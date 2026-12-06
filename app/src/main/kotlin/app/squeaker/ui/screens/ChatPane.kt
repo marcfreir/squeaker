@@ -5,6 +5,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ContextMenuArea
+import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,7 +50,9 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,9 +84,11 @@ import app.squeaker.core.model.DeliveryState
 import app.squeaker.core.model.MessageKind
 import app.squeaker.core.model.TransferStatus
 import app.squeaker.ui.components.Avatar
+import app.squeaker.ui.components.DesktopActions
 import app.squeaker.ui.components.formatBytes
 import app.squeaker.ui.components.formatClock
 import app.squeaker.ui.components.formatSpeed
+import app.squeaker.ui.state.AppController
 import app.squeaker.ui.state.Emoticons
 import app.squeaker.ui.state.FileUi
 import app.squeaker.ui.state.MessageUi
@@ -99,6 +105,8 @@ fun MessageList(
     onAcceptFile: (String) -> Unit,
     onCancelFile: (String) -> Unit,
     modifier: Modifier = Modifier,
+    allowDeleteForEveryone: Boolean = false,
+    onAction: (MessageUi, MessageAction) -> Unit = { _, _ -> },
 ) {
     val state = rememberLazyListState()
     LaunchedEffect(messages.size, typingName) {
@@ -116,13 +124,75 @@ fun MessageList(
             val prev = messages.getOrNull(i - 1)
             val firstOfGroup = prev == null || prev.authorId != m.authorId || prev.kind == MessageKind.NUDGE || m.time - prev.time > 5 * 60_000
             if (firstOfGroup && i > 0) Spacer(Modifier.height(8.dp))
-            when (m.kind) {
-                MessageKind.NUDGE -> NudgeLine(m)
-                MessageKind.SYSTEM -> SystemLine(m.text)
-                else -> MessageRow(m, showAuthor = showAuthors && firstOfGroup && !m.mine, showAvatar = showAuthors && !m.mine, firstOfGroup, onAcceptFile, onCancelFile)
+            // Right-click a message for Copy / Open / Show in folder / Delete.
+            ContextMenuArea(items = { menuFor(m, allowDeleteForEveryone, onAction) }) {
+                when (m.kind) {
+                    MessageKind.NUDGE -> NudgeLine(m)
+                    MessageKind.SYSTEM -> SystemLine(m.text)
+                    else -> MessageRow(m, showAuthor = showAuthors && firstOfGroup && !m.mine, showAvatar = showAuthors && !m.mine, firstOfGroup, onAcceptFile, onCancelFile)
+                }
             }
         }
         if (typingName != null) item { TypingIndicator(typingName) }
+    }
+}
+
+enum class MessageAction { COPY, OPEN, SHOW_IN_FOLDER, DELETE_FOR_ME, DELETE_FOR_EVERYONE }
+
+private fun menuFor(m: MessageUi, allowDeleteForEveryone: Boolean, onAction: (MessageUi, MessageAction) -> Unit): List<ContextMenuItem> =
+    buildList {
+        if (m.kind == MessageKind.TEXT) add(ContextMenuItem("Copy text") { onAction(m, MessageAction.COPY) })
+        if (m.file?.localPath != null) {
+            add(ContextMenuItem("Open") { onAction(m, MessageAction.OPEN) })
+            add(ContextMenuItem("Show in folder") { onAction(m, MessageAction.SHOW_IN_FOLDER) })
+        }
+        add(ContextMenuItem("Delete for me") { onAction(m, MessageAction.DELETE_FOR_ME) })
+        if (allowDeleteForEveryone && m.mine && (m.kind == MessageKind.TEXT || m.kind == MessageKind.FILE)) {
+            add(ContextMenuItem("Delete for everyone") { onAction(m, MessageAction.DELETE_FOR_EVERYONE) })
+        }
+    }
+
+/**
+ * Handles message actions for a conversation (copy, open files, delete with confirmation).
+ * [content] receives the action callback to pass to [MessageList].
+ */
+@Composable
+fun MessageActionsHost(
+    controller: AppController,
+    conversationId: String,
+    onToast: (String) -> Unit,
+    content: @Composable (onAction: (MessageUi, MessageAction) -> Unit) -> Unit,
+) {
+    var pending by remember(conversationId) { mutableStateOf<Pair<MessageUi, Boolean>?>(null) }
+    content { m, action ->
+        when (action) {
+            MessageAction.COPY -> { DesktopActions.copy(m.text); onToast("Copied") }
+            MessageAction.OPEN -> m.file?.localPath?.let { if (!DesktopActions.open(it)) onToast("Couldn't open the file") }
+            MessageAction.SHOW_IN_FOLDER -> m.file?.localPath?.let { if (!DesktopActions.showInFolder(it)) onToast("Couldn't open the folder") }
+            MessageAction.DELETE_FOR_ME -> { pending = m to false }
+            MessageAction.DELETE_FOR_EVERYONE -> { pending = m to true }
+        }
+    }
+    pending?.let { (m, everyone) ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text(if (everyone) "Delete for everyone?" else "Delete for you?") },
+            text = {
+                Text(
+                    if (everyone) {
+                        "It will be removed from this device and from the other person's app, now or as soon as they're back online. " +
+                            "Like any messenger, Squeaker can't stop someone who already saw it or uses a modified app."
+                    } else {
+                        "It will be removed from this device only. The other person keeps their copy." +
+                            if (m.kind == MessageKind.FILE) " Files you already downloaded stay in your Downloads folder." else ""
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { controller.deleteMessage(conversationId, m.id, everyone); pending = null }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -291,6 +361,13 @@ fun FileCard(f: FileUi, mine: Boolean, onAccept: (String) -> Unit, onCancel: (St
         if (f.status == TransferStatus.ACTIVE || f.status == TransferStatus.WAITING_FOR_PEERS || f.status == TransferStatus.PAUSED) {
             Spacer(Modifier.height(10.dp))
             ProgressBar(f.progress, Modifier.fillMaxWidth())
+        }
+        if (f.localPath != null && f.status == TransferStatus.COMPLETED) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrimaryButton("Open", Modifier.weight(1f)) { DesktopActions.open(f.localPath) }
+                GhostButton("Show in folder", Modifier.weight(1f)) { DesktopActions.showInFolder(f.localPath) }
+            }
         }
         if (f.status == TransferStatus.OFFERED && !mine) {
             Spacer(Modifier.height(12.dp))

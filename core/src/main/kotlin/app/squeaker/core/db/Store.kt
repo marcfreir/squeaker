@@ -24,6 +24,7 @@ class Store(val db: SqueakDB) {
         const val COMMUNITIES = "communities"
         const val ENVELOPES = "envelopes"
         const val PENDING = "pending_envelopes"
+        const val REMOTE_DELETES = "remote_deletes"
         const val MY_CHAINS = "my_chains"
         const val PEER_CHAINS = "peer_chains"
         const val FILES = "files"
@@ -75,6 +76,22 @@ class Store(val db: SqueakDB) {
 
     fun queued(conversationId: String): List<ChatMessage> =
         messages(conversationId, Int.MAX_VALUE).filter { it.state == DeliveryState.QUEUED }
+
+    /** Removes one message. Returns it, or null if it didn't exist. */
+    fun deleteMessage(id: String): ChatMessage? {
+        val key = db.get(C.MESSAGE_KEYS, id)?.toString(Charsets.UTF_8) ?: return null
+        val m = db.get(C.MESSAGES, key)?.let { ChatMessage.decode(it) }
+        db.batch {
+            delete(C.MESSAGES, key)
+            delete(C.MESSAGE_KEYS, id)
+        }
+        return m
+    }
+
+    /** "Delete for everyone" requests waiting for a contact who is offline. */
+    fun queueRemoteDelete(contactId: String, messageId: String) = db.put(C.REMOTE_DELETES, "$contactId|$messageId", ByteArray(0))
+    fun pendingRemoteDeletes(contactId: String): List<String> = db.keys(C.REMOTE_DELETES, "$contactId|").map { it.substringAfter('|') }
+    fun clearRemoteDeletes(contactId: String, ids: List<String>) = db.batch { ids.forEach { delete(C.REMOTE_DELETES, "$contactId|$it") } }
 
     fun deleteConversation(conversationId: String) {
         val keys = db.keys(C.MESSAGES, "$conversationId|")

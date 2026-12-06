@@ -19,13 +19,51 @@ compose.desktop {
     application {
         mainClass = "app.squeaker.ui.MainKt"
         nativeDistributions {
+            // Installers can only be built on their own OS (a .dmg needs a Mac, an .msi needs Windows).
+            // .github/workflows/release.yml builds all three on GitHub.
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "Squeaker"
             packageVersion = "1.0.0"
-            description = "Private peer-to-peer messenger with Nudges"
+            description = "Private peer-to-peer messenger and social network, with Nudges"
             vendor = "Squeaker"
+            copyright = "© 2026 Marc Freir"
+            // JNA (used by libsodium) needs jdk.unsupported in the trimmed Java runtime that ships with the app.
+            modules("jdk.unsupported")
+
+            linux {
+                packageName = "squeaker"
+                iconFile.set(project.file("icons/squeaker.png"))
+                menuGroup = "Network;InstantMessaging"
+                appCategory = "net"
+                shortcut = true
+            }
+            windows {
+                iconFile.set(project.file("icons/squeaker.ico"))
+                menuGroup = "Squeaker"
+                // Keep this id forever: it lets new versions upgrade old installs.
+                upgradeUuid = "a715da00-1ae9-493f-96f9-c69b8b0bc03f"
+                perUserInstall = true
+                dirChooser = true
+                shortcut = true
+            }
+            macOS {
+                iconFile.set(project.file("icons/squeaker.icns"))
+                bundleID = "app.squeaker.desktop"
+                dockName = "Squeaker"
+            }
         }
     }
+}
+
+// ./gradlew :app:packageTarGz  -> app/build/release/Squeaker-linux.tar.gz (runs on any 64-bit Linux, no install)
+tasks.register<Tar>("packageTarGz") {
+    group = "squeaker"
+    description = "Packs the Linux app folder into a .tar.gz testers can unpack and run"
+    dependsOn("createDistributable")
+    from(layout.buildDirectory.dir("compose/binaries/main/app"))
+    archiveFileName.set("Squeaker-linux.tar.gz")
+    destinationDirectory.set(layout.buildDirectory.dir("release"))
+    compression = Compression.GZIP
 }
 
 // ./gradlew :app:screenshots  -> renders every screen (demo data) to app/build/screenshots/*.png
