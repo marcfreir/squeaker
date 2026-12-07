@@ -276,10 +276,13 @@ private fun ConversationPane(controller: AppController, contact: ContactUi, onSh
             SoftIconButton(Icons.Rounded.MoreHoriz, "Safety number") { onShowSafety(contact.id) }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
-        MessageList(
-            messages, showAuthors = false, typingName = if (typing) contact.name.substringBefore(' ') else null,
-            onAcceptFile = controller::acceptFile, onCancelFile = controller::cancelFile, modifier = Modifier.weight(1f),
-        )
+        MessageActionsHost(controller, contact.id, onToast) { onAction ->
+            MessageList(
+                messages, showAuthors = false, typingName = if (typing) contact.name.substringBefore(' ') else null,
+                onAcceptFile = controller::acceptFile, onCancelFile = controller::cancelFile, modifier = Modifier.weight(1f),
+                allowDeleteForEveryone = true, onAction = onAction,
+            )
+        }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
         Composer(
             allowNudge = true,

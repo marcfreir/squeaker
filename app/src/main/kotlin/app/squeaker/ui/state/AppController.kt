@@ -35,6 +35,8 @@ data class FileUi(
     val bytesPerSecond: Long,
     val sources: Int,
     val sharedBy: String = "",
+    /** Where the file is on this computer (finished downloads and files you shared), if anywhere. */
+    val localPath: String? = null,
 )
 
 data class MessageUi(
@@ -109,6 +111,9 @@ interface AppController {
     fun sendNudge(conversationId: String): NudgeResult
     fun sendFile(conversationId: String, file: File)
     fun notifyTyping(conversationId: String)
+
+    /** Deletes on this device; [forEveryone] also removes it from the other person's app (own messages, direct chats). */
+    fun deleteMessage(conversationId: String, messageId: String, forEveryone: Boolean)
     fun markRead(conversationId: String)
 
     fun acceptFile(fileId: String)

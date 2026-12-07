@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -88,8 +87,9 @@ class LiveController(private val svc: MessengerService, private val dataDir: Fil
             }
         }
         // File progress shows inside chat bubbles, so refresh open chats when transfers move.
+        // StateFlow already keeps only the newest value; the delay caps refreshes at ~3 per second.
         scope.launch {
-            svc.transfers.conflate().collect {
+            svc.transfers.collect {
                 convFlows.keys.forEach { reload(it) }
                 communityFileFlows.keys.forEach { reloadCommunityFiles(it) }
                 delay(300)
@@ -107,9 +107,11 @@ class LiveController(private val svc: MessengerService, private val dataDir: Fil
 
     private fun FileRecord.toUi(): FileUi {
         val live = svc.transfers.value[fileId]
-        return live?.toUi() ?: FileUi(
+        val done = status == app.squeaker.core.model.TransferStatus.COMPLETED || status == app.squeaker.core.model.TransferStatus.SEEDING
+        val path = localPath?.takeIf { done }
+        return live?.toUi()?.copy(localPath = path) ?: FileUi(
             fileId, manifest.name, manifest.size, chunksDone().toFloat() / manifest.chunkCount.coerceAtLeast(1),
-            status, direction, 0, svc.swarm.knownSources(fileId).size,
+            status, direction, 0, svc.swarm.knownSources(fileId).size, localPath = path,
         )
     }
 
@@ -156,6 +158,13 @@ class LiveController(private val svc: MessengerService, private val dataDir: Fil
             } else {
                 svc.sendFile(conversationId, file)
             }
+        }
+    }
+
+    override fun deleteMessage(conversationId: String, messageId: String, forEveryone: Boolean) {
+        scope.launch {
+            runCatching { svc.deleteMessage(messageId, forEveryone) }
+                .onFailure { _events.emit(UiEvent.Toast(it.message ?: "Couldn't delete the message")) }
         }
     }
 

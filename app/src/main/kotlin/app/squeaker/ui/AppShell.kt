@@ -151,6 +151,7 @@ fun AppShell(
                             onSelect = { id, ch -> community = id; channel = ch },
                             onCreate = { overlay = Overlay.NewCommunity },
                             onInvite = { overlay = Overlay.Invite(it) },
+                            onToast = { toast = it },
                         )
                         Tab.TRANSFERS -> TransfersScreen(controller)
                         Tab.SETTINGS -> SettingsScreen(controller, onChangePassphrase = { overlay = Overlay.Passphrase }, onToast = { toast = it })

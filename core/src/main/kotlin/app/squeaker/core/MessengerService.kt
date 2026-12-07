@@ -147,7 +147,12 @@ class MessengerService(
         lan.stop()
         node.stop()
         scope.cancel()
+        // SqueakDB is append-only: deleted messages stay in the file (still encrypted) until it is
+        // rewritten. Compacting on exit makes deletions real on disk.
+        if (wipeOnExit) runCatching { store.db.compact() }
     }
+
+    @Volatile private var wipeOnExit = false
 
     private suspend fun reconnectLoop() {
         while (scope.isActive) {
@@ -327,6 +332,52 @@ class MessengerService(
         changed(contactId)
         _events.tryEmit(ServiceEvent.NudgeSent(contactId))
         return NudgeResult.SENT
+    }
+
+    /**
+     * Deletes a message on this device. With [forEveryone], also asks the other person's app to delete it
+     * (only for your own messages in direct chats). If they're offline, the request waits and is sent when
+     * they reconnect. A modified app could ignore it, as with any messenger's "delete for everyone".
+     */
+    fun deleteMessage(messageId: String, forEveryone: Boolean): Boolean {
+        val m = store.message(messageId) ?: return false
+        if (forEveryone) {
+            require(!m.conversationId.startsWith("community/") && m.authorId == myId) {
+                "Only your own messages in direct chats can be deleted for everyone"
+            }
+            val contactId = m.conversationId
+            // A message that never left this device needs no remote delete.
+            if (m.state != DeliveryState.QUEUED && !node.send(contactId, Frame.DeleteMessages(listOf(m.id)))) {
+                store.queueRemoteDelete(contactId, m.id)
+            }
+            // Stop offering the file to them too.
+            if (m.kind == MessageKind.FILE) m.fileId?.let { fid ->
+                store.file(fid)?.let { rec -> store.saveFile(rec.copy(sharedWith = rec.sharedWith - contactId)) }
+            }
+        }
+        store.deleteMessage(m.id)
+        wipeOnExit = true
+        changed(m.conversationId)
+        return true
+    }
+
+    private fun onRemoteDelete(from: String, ids: List<String>) {
+        var any = false
+        for (id in ids) {
+            val m = store.message(id) ?: continue
+            // Only the author may delete, and only inside our chat with them.
+            if (m.conversationId != from || m.authorId != from) continue
+            store.deleteMessage(id)
+            any = true
+            if (m.kind == MessageKind.FILE) m.fileId?.let { fid ->
+                val rec = store.file(fid)
+                if (rec != null && rec.status != TransferStatus.COMPLETED && rec.status != TransferStatus.SEEDING) swarm.cancel(fid)
+            }
+        }
+        if (any) {
+            wipeOnExit = true
+            changed(from)
+        }
     }
 
     fun nudgeCooldownRemaining(contactId: String): Long =
@@ -524,6 +575,8 @@ class MessengerService(
                 }
                 if (ok) store.updateState(m.id, DeliveryState.SENT)
             }
+            val deletes = store.pendingRemoteDeletes(peerId)
+            if (deletes.isNotEmpty() && conn.send(Frame.DeleteMessages(deletes))) store.clearRemoteDeletes(peerId, deletes)
             changed(peerId)
         }
         for (c in _communities.value) if (c.member(peerId) != null) sendCommunityHello(c, peerId)
@@ -610,6 +663,7 @@ class MessengerService(
                     store.envelope(c.id, id)?.let { conn.send(Frame.GroupPost(it)) }
                 }
             }
+            is Frame.DeleteMessages -> if (contact) onRemoteDelete(from, frame.messageIds)
             is Frame.Profile, Frame.Ping, Frame.Pong -> Unit
         }
     }

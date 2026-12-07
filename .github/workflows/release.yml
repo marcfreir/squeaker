@@ -1,0 +1,61 @@
+# Builds Squeaker installers for Linux, Windows and macOS.
+# Run it from the Actions tab ("Run workflow"), or push a tag like v1.0.0 to also publish a GitHub Release.
+name: Build installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            tasks: ":app:packageDeb :app:packageTarGz"
+          - os: windows-latest
+            tasks: ":app:packageMsi"
+          - os: macos-latest          # Apple Silicon
+            tasks: ":app:packageDmg"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test and package
+        shell: bash
+        run: ./gradlew :protocol:jvmTest :core:test ${{ matrix.tasks }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: squeaker-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            app/build/compose/binaries/main/deb/*.deb
+            app/build/compose/binaries/main/msi/*.msi
+            app/build/compose/binaries/main/dmg/*.dmg
+            app/build/release/*.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          prerelease: true
+          body: |
+            Test build of Squeaker. Installers are not code-signed yet:
+            - Windows: "Windows protected your PC" → More info → Run anyway
+            - macOS: right-click the app → Open (first launch only)
