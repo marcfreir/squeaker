@@ -170,6 +170,12 @@ fun SettingsScreen(controller: AppController, onChangePassphrase: () -> Unit, on
                 }
             }
         }
+        Spacer(Modifier.height(24.dp))
+        Text(
+            "Squeaker ${appVersion()} · beta · free software under the AGPL-3.0",
+            color = c.textMuted, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }
 
@@ -256,3 +262,6 @@ private fun NudgeSoundPicker(name: String?, path: String?, enabled: Boolean, con
         }
     }
 }
+
+/** Installed builds get their version from jpackage; runs from Gradle say so. */
+fun appVersion(): String = System.getProperty("jpackage.app-version") ?: "development build"

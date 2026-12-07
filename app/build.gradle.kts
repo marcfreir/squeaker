@@ -29,7 +29,9 @@ compose.desktop {
             // .github/workflows/release.yml builds all three on GitHub.
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "Squeaker"
-            packageVersion = "1.0.0"
+            // Set by the release workflow from the git tag (v1.2.3 -> 1.2.3). macOS and Windows installers
+            // need a plain MAJOR.MINOR.PATCH with MAJOR >= 1, so "-beta.1" suffixes stay in the tag only.
+            packageVersion = (findProperty("appVersion") as String?) ?: "1.0.0"
             description = "Private peer-to-peer messenger and social network, with Nudges"
             vendor = "Squeaker"
             copyright = "© 2026 Marc Freir"

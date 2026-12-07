@@ -1,5 +1,8 @@
 # Builds Squeaker installers for Linux, Windows and macOS.
-# Run it from the Actions tab ("Run workflow"), or push a tag like v1.0.0 to also publish a GitHub Release.
+#
+#  - Actions tab -> "Build installers" -> Run workflow: test build, downloadable from the run page.
+#  - Push a tag like v1.0.0-beta.1: also creates a DRAFT GitHub Release with the installers,
+#    release notes (docs/releases/<tag>.md) and SHA256SUMS.txt. Review it, then click Publish.
 name: Build installers
 
 on:
@@ -27,9 +30,32 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Test and package
+
+      - name: Work out the version
+        id: version
         shell: bash
-        run: ./gradlew :protocol:jvmTest :core:test ${{ matrix.tasks }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            v="${GITHUB_REF_NAME#v}"   # v1.0.0-beta.1 -> 1.0.0-beta.1
+            v="${v%%-*}"               # -> 1.0.0 (installers only accept MAJOR.MINOR.PATCH)
+          else
+            v="1.0.0"
+          fi
+          echo "app=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Tests
+        shell: bash
+        run: ./gradlew :protocol:jvmTest :core:test
+
+      - name: Package
+        shell: bash
+        run: ./gradlew ${{ matrix.tasks }} -PappVersion=${{ steps.version.outputs.app }}
+
+      - name: Rename Linux archive with the version
+        if: runner.os == 'Linux'
+        shell: bash
+        run: mv app/build/release/Squeaker-linux.tar.gz "app/build/release/Squeaker-${{ steps.version.outputs.app }}-linux-x64.tar.gz"
+
       - uses: actions/upload-artifact@v4
         with:
           name: squeaker-${{ matrix.os }}
@@ -40,6 +66,15 @@ jobs:
             app/build/compose/binaries/main/dmg/*.dmg
             app/build/release/*.tar.gz
 
+      - name: Keep test reports if something failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ matrix.os }}
+          path: |
+            core/build/reports/tests
+            protocol/build/reports/tests
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
@@ -47,15 +82,17 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
+          draft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          name: Squeaker ${{ github.ref_name }}
+          body_path: docs/releases/${{ github.ref_name }}.md
           files: dist/*
-          prerelease: true
-          body: |
-            Test build of Squeaker. Installers are not code-signed yet:
-            - Windows: "Windows protected your PC" → More info → Run anyway
-            - macOS: right-click the app → Open (first launch only)

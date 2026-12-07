@@ -56,6 +56,8 @@ In profile 1, go to **Settings → Your identity**, copy the invite code and pas
 
 Each installer bundles its own Java runtime and libsodium, so testers don't need to install anything else. Installers can only be built on their own OS. To get all three without owning three computers, push the project to GitHub and run **Actions → Build installers** (`.github/workflows/release.yml`); pushing a tag like `v1.0.0` also publishes them as a GitHub Release.
 
+**Making a release:** run `./scripts/check.sh`, go through [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md), then push a tag like `v1.0.0-beta.1`. GitHub builds everything and prepares a draft release for you to publish.
+
 The builds aren't code-signed yet, so Windows shows "Windows protected your PC" (→ **More info → Run anyway**) and macOS asks you to right-click → **Open** the first time. Signing needs a code-signing certificate (Windows) and an Apple Developer account (macOS).
 
 ## Project layout
