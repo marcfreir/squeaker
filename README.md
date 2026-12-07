@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 <p align="center"><img src="docs/brand/squeaker_logo.svg" width="360" alt="Squeaker"></p>
 
 **Squeaker** is one platform with two sides, written in Kotlin:
@@ -143,3 +144,23 @@ Files are split into 256 KiB pieces, and each piece has a SHA-256 hash in the fi
 - **Rollback:** the database detects edited or moved records but cannot detect someone restoring an older copy of the whole file.
 - **Community roles:** only the owner can change membership in this version.
 - **Audit:** this is new cryptographic code. Get it reviewed before trusting it with anything sensitive.
+=======
+<div align="center"><img src="./img/logo.jpg" alt="squeek logo" />
+
+# Squeek Platform
+
+Not just another social network
+
+> Status: On-going
+
+
+</div>
+
+<div align="center">
+
+#### If you have any question or tips, please send a message:
+
+<!--Telegram-->
+<a href="https://t.me/quarksdev"><img src="https://img.shields.io/badge/-Marc@Quarks%20Dev-6200e1?style=flat-square&logo=Telegram&logoColor=white&link=https://t.me/quarksdev" alt="https://t.me/quarksdev" /></a>
+</div>
+>>>>>>> 9fa2147848fd85945e736aabfaf3c18d482c0c9b
