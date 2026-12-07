@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AttachFile
@@ -45,7 +46,6 @@ import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Schedule
@@ -108,32 +108,44 @@ fun MessageList(
     allowDeleteForEveryone: Boolean = false,
     onAction: (MessageUi, MessageAction) -> Unit = { _, _ -> },
 ) {
+    // Chat-style list built from the bottom up (reverseLayout): item 0 is the newest, so the list
+    // opens at the latest message without any scrolling. We only scroll when something new arrives
+    // after the first frame, and only if the reader is already near the bottom.
     val state = rememberLazyListState()
-    LaunchedEffect(messages.size, typingName) {
-        val last = messages.size + (if (typingName != null) 1 else 0) // +1 for the "today" header
-        if (last > 0) state.scrollToItem(last)
+    val tail = (messages.lastOrNull()?.id ?: "") + "|" + (typingName != null)
+    var seenTail by remember { mutableStateOf(tail) }
+    LaunchedEffect(tail) {
+        if (tail != seenTail) {
+            seenTail = tail
+            if (state.firstVisibleItemIndex <= 3) state.animateScrollToItem(0)
+        }
     }
+    val newestFirst = messages.asReversed()
     LazyColumn(
         modifier,
         state = state,
+        reverseLayout = true,
         contentPadding = PaddingValues(horizontal = 28.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom),
     ) {
-        item { DayDivider("Today") }
-        itemsIndexed(messages, key = { _, m -> m.id }) { i, m ->
+        if (typingName != null) item(key = "typing") { TypingIndicator(typingName) }
+        itemsIndexed(newestFirst, key = { _, m -> m.id }) { reversedIndex, m ->
+            val i = messages.lastIndex - reversedIndex
             val prev = messages.getOrNull(i - 1)
             val firstOfGroup = prev == null || prev.authorId != m.authorId || prev.kind == MessageKind.NUDGE || m.time - prev.time > 5 * 60_000
-            if (firstOfGroup && i > 0) Spacer(Modifier.height(8.dp))
-            // Right-click a message for Copy / Open / Show in folder / Delete.
-            ContextMenuArea(items = { menuFor(m, allowDeleteForEveryone, onAction) }) {
-                when (m.kind) {
-                    MessageKind.NUDGE -> NudgeLine(m)
-                    MessageKind.SYSTEM -> SystemLine(m.text)
-                    else -> MessageRow(m, showAuthor = showAuthors && firstOfGroup && !m.mine, showAvatar = showAuthors && !m.mine, firstOfGroup, onAcceptFile, onCancelFile)
+            Column {
+                if (firstOfGroup && i > 0) Spacer(Modifier.height(8.dp))
+                // Right-click a message for Copy / Open / Show in folder / Delete.
+                ContextMenuArea(items = { menuFor(m, allowDeleteForEveryone, onAction) }) {
+                    when (m.kind) {
+                        MessageKind.NUDGE -> NudgeLine(m)
+                        MessageKind.SYSTEM -> SystemLine(m.text)
+                        else -> MessageRow(m, showAuthor = showAuthors && firstOfGroup && !m.mine, showAvatar = showAuthors && !m.mine, firstOfGroup, onAcceptFile, onCancelFile)
+                    }
                 }
             }
         }
-        if (typingName != null) item { TypingIndicator(typingName) }
+        item(key = "day") { DayDivider("Today") }
     }
 }
 
@@ -321,7 +333,7 @@ fun fileIcon(name: String): ImageVector = when (name.substringAfterLast('.', "")
     "mp4", "mkv", "mov", "avi", "webm" -> Icons.Rounded.Movie
     "zip", "rar", "7z", "tar", "gz", "iso" -> Icons.Rounded.Archive
     "pdf", "doc", "docx", "txt", "md", "odt" -> Icons.Rounded.Description
-    else -> Icons.Rounded.InsertDriveFile
+    else -> Icons.AutoMirrored.Rounded.InsertDriveFile
 }
 
 fun statusLabel(f: FileUi): String = when (f.status) {

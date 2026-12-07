@@ -14,7 +14,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SqueakDBTest {
-    private val fast = SqueakDB.Options(kdfIterations = 1_000)
+    // Small Argon2id settings so tests run fast; real vaults use the defaults (3 passes, 256 MiB).
+    private val fast = SqueakDB.Options(kdf = SqueakDB.Kdf.Argon2id(opsLimit = 1, memLimitBytes = 1 shl 20))
     private fun tmp(): File = Files.createTempDirectory("squeakerdb").toFile()
     private val pass = "correct horse battery staple".toCharArray()
 
@@ -81,6 +82,27 @@ class SqueakDBTest {
         RandomAccessFile(f, "rw").use { it.seek(256 + 40); it.write(0x55) }
         assertFailsWith<Exception> { SqueakDB.open(dir, pass, fast) }
     }
+
+    @Test fun `old PBKDF2 databases are upgraded to Argon2id on unlock`() {
+        val dir = tmp()
+        val legacy = SqueakDB.Options(kdf = SqueakDB.Kdf.Pbkdf2(1_000), upgradeKdf = false)
+        SqueakDB.open(dir, pass, legacy).use { it.put("contacts", "jimmy", "Jimmy Supremo".toByteArray()) }
+        assertEquals(2, formatVersion(dir)) // format 2, with the PBKDF2 id
+        assertEquals(1, kdfId(dir))
+
+        SqueakDB.open(dir, pass, fast).use { assertEquals("Jimmy Supremo", it.get("contacts", "jimmy")!!.decodeToString()) }
+        assertEquals(2, kdfId(dir)) // now Argon2id
+        SqueakDB.open(dir, pass, fast).use { assertEquals("Jimmy Supremo", it.get("contacts", "jimmy")!!.decodeToString()) }
+        assertFailsWith<WrongPassphraseException> { SqueakDB.open(dir, "wrong".toCharArray(), fast) }
+    }
+
+    private fun headerInt(dir: File, offset: Int): Int {
+        val b = File(dir, SqueakDB.FILE_NAME).readBytes()
+        return ((b[offset].toInt() and 0xFF) shl 24) or ((b[offset + 1].toInt() and 0xFF) shl 16) or
+            ((b[offset + 2].toInt() and 0xFF) shl 8) or (b[offset + 3].toInt() and 0xFF)
+    }
+    private fun formatVersion(dir: File) = headerInt(dir, 8)
+    private fun kdfId(dir: File) = headerInt(dir, 12)     // key derivation id
 
     @Test fun `compaction and passphrase change keep data`() {
         val dir = tmp()

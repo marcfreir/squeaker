@@ -13,6 +13,12 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+
+    // Custom Nudge sounds: Java plays WAV/AIFF/AU itself; these add MP3, OGG Vorbis and FLAC
+    // as Java Sound plug-ins (LGPL-2.1, compatible with Squeaker's AGPL).
+    runtimeOnly("com.googlecode.soundlibs:mp3spi:1.9.5.4")
+    runtimeOnly("com.googlecode.soundlibs:vorbisspi:1.0.3.3")
+    runtimeOnly("org.jflac:jflac-codec:1.5.2")
 }
 
 compose.desktop {

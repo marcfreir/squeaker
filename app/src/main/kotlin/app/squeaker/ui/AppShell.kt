@@ -125,7 +125,8 @@ fun AppShell(
                             chat = e.conversationId
                             nudgeBanner = "${e.fromName} just sent you a Nudge!"
                         }
-                        if (controller.settings.value.nudgeSound && e.incoming) Nudge.buzz()
+                        val st = controller.settings.value
+                        if (st.nudgeSound && e.incoming) Nudge.buzz(st.nudgeSoundFile)
                         window?.let { w -> scope.launch { Nudge.shakeWindow(w) } }
                         scope.launch { shakeContent() }
                     }

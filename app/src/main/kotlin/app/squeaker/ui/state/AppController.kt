@@ -76,6 +76,10 @@ data class SettingsUi(
     val readReceipts: Boolean = true,
     val allowNudges: Boolean = true,
     val nudgeSound: Boolean = true,
+    /** Path of the user's own Nudge sound, or null for the classic buzz. */
+    val nudgeSoundFile: String? = null,
+    /** Original file name of that sound, for display. */
+    val nudgeSoundName: String? = null,
     val lanDiscovery: Boolean = false,
     val darkMode: Boolean = false,
     val accent: String = "SQUEAKER",
@@ -139,6 +143,9 @@ interface AppController {
 
     fun updateSetting(key: String, value: Boolean)
     fun setAccent(name: String)
+
+    /** Uses [file] as the Nudge sound (null = classic buzz). Returns an error message, or null if it worked. */
+    fun setNudgeSound(file: File?): String?
     fun dbInfo(): DbUi
     fun compactDb()
     fun changePassphrase(newPassphrase: CharArray)

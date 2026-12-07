@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.squeaker.ui.components.SectionLabel
 import app.squeaker.ui.components.formatBytes
+import app.squeaker.ui.nudge.Nudge
 import app.squeaker.ui.state.AppController
 import app.squeaker.ui.theme.Accent
 import app.squeaker.ui.theme.SqueakerTheme
@@ -95,7 +97,8 @@ fun SettingsScreen(controller: AppController, onChangePassphrase: () -> Unit, on
                 SettingsCard("Privacy & Nudges", Icons.Rounded.Shield) {
                     Toggle("Send read receipts", "Let people see when you've read their messages", s.readReceipts) { controller.updateSetting("read_receipts", it) }
                     Toggle("Allow Nudges", "Let contacts shake your window. Nudges are muted while you're Busy", s.allowNudges) { controller.updateSetting("allow_nudges", it) }
-                    Toggle("Nudge sound", "Play the buzz when a Nudge arrives", s.nudgeSound) { controller.updateSetting("nudge_sound", it) }
+                    Toggle("Nudge sound", "Play a sound when a Nudge arrives", s.nudgeSound) { controller.updateSetting("nudge_sound", it) }
+                    NudgeSoundPicker(s.nudgeSoundName, s.nudgeSoundFile, enabled = s.nudgeSound, controller, onToast)
                 }
                 SettingsCard("Network", Icons.Rounded.Wifi) {
                     Toggle("Discoverable on local network", "Announce your signed card on this Wi-Fi so nearby friends can add you", s.lanDiscovery) {
@@ -217,5 +220,39 @@ private fun MiniStat(label: String, value: String, modifier: Modifier) {
     Column(modifier.clip(RoundedCornerShape(14.dp)).background(c.surfaceAlt).padding(12.dp)) {
         Text(value, color = c.text, style = MaterialTheme.typography.titleMedium)
         SectionLabel(label)
+    }
+}
+
+/** Pick the sound that plays when someone nudges you: the classic buzz or any WAV/MP3/OGG/FLAC/AIFF file. */
+@Composable
+private fun NudgeSoundPicker(name: String?, path: String?, enabled: Boolean, controller: AppController, onToast: (String) -> Unit) {
+    val c = SqueakerTheme.colors
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(c.surfaceAlt).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.MusicNote, null, tint = if (enabled) c.accent.c600 else c.textMuted, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name ?: "Classic buzz", color = c.text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("WAV, MP3, OGG, FLAC or AIFF · plays up to 4 s", color = c.textMuted, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.width(8.dp))
+        GhostButton("Choose…") {
+            val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Choose a Nudge sound", java.awt.FileDialog.LOAD)
+            dialog.setFilenameFilter { _, n -> n.substringAfterLast('.', "").lowercase() in Nudge.SOUND_EXTENSIONS }
+            dialog.isVisible = true
+            val picked = dialog.file?.let { java.io.File(dialog.directory, it) }
+            if (picked != null) {
+                val error = controller.setNudgeSound(picked)
+                if (error != null) onToast(error) else { onToast("Nudge sound set to ${picked.name}"); Nudge.buzz(controller.settings.value.nudgeSoundFile) }
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        GhostButton("Test") { Nudge.buzz(path) }
+        if (name != null) {
+            Spacer(Modifier.width(6.dp))
+            GhostButton("Classic") { controller.setNudgeSound(null); onToast("Back to the classic buzz") }
+        }
     }
 }

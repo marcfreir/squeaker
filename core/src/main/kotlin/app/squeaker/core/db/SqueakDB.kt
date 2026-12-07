@@ -3,6 +3,8 @@ package app.squeaker.core.db
 import app.squeaker.core.codec.BinReader
 import app.squeaker.core.codec.BinWriter
 import app.squeaker.core.crypto.Crypto
+import app.squeaker.protocol.Sodium
+import kotlinx.coroutines.runBlocking
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
@@ -28,13 +30,13 @@ class CorruptDatabaseException(message: String) : IOException(message)
  * File layout (`squeaker.sdb`):
  * ```
  *  [ header: 256 bytes ]
- *     magic "SQUEAKDB" | format version | PBKDF2 iterations | salt (16) | key check (sealed)
+ *     magic "SQUEAKDB" | format version | KDF id + parameters | salt (16) | key check (sealed)
  *  [ record ]*
  *     length:int | seq:long | AES-256-GCM( batch of PUT/DELETE operations )
  * ```
  *
  * - **Encrypted at rest**: every record is sealed with a key derived from the user's passphrase
- *   (PBKDF2-HMAC-SHA256, then HKDF). Without the passphrase the file is random-looking bytes.
+ *   (Argon2id, then HKDF). Without the passphrase the file is random-looking bytes.
  *   The passphrase is never stored.
  * - **Tamper-evident**: each record is authenticated (GCM tag) and bound to its sequence number
  *   and file offset, so records cannot be edited, moved or swapped unnoticed.
@@ -54,8 +56,23 @@ class SqueakDB private constructor(
     private val options: Options,
 ) : Closeable {
 
+    /** How the passphrase becomes the database key. */
+    sealed class Kdf {
+        /**
+         * Argon2id (libsodium `crypto_pwhash`), the current recommendation for passwords: it needs lots of
+         * memory per guess, which makes guessing on GPUs or custom chips slow and expensive.
+         * Defaults = libsodium's "moderate" level: 3 passes over 256 MiB (well under a second on a laptop).
+         */
+        data class Argon2id(val opsLimit: Long = 3, val memLimitBytes: Int = 256 * 1024 * 1024) : Kdf()
+
+        /** The original scheme. Still readable; databases are upgraded to Argon2id when unlocked. */
+        data class Pbkdf2(val iterations: Int = 310_000) : Kdf()
+    }
+
     data class Options(
-        val kdfIterations: Int = 310_000,
+        val kdf: Kdf = Kdf.Argon2id(),
+        /** Re-encrypt older (PBKDF2) databases with [kdf] the first time they are unlocked. */
+        val upgradeKdf: Boolean = true,
         val syncOnWrite: Boolean = true,
         val cacheEntries: Int = 512,
         val autoCompactMinBytes: Long = 8L * 1024 * 1024,
@@ -69,9 +86,14 @@ class SqueakDB private constructor(
         val collections: Map<String, Int>,
     )
 
-    private class Header(val version: Int, val iterations: Int, val salt: ByteArray, val keyCheck: ByteArray) {
+    private class Header(val version: Int, val kdf: Kdf, val salt: ByteArray, val keyCheck: ByteArray) {
         fun toBytes(): ByteArray {
-            val body = BinWriter().raw(MAGIC).int(version).int(iterations).bytes(salt).bytes(keyCheck).toByteArray()
+            val w = BinWriter().raw(MAGIC).int(version)
+            when (kdf) {
+                is Kdf.Pbkdf2 -> w.int(KDF_PBKDF2).long(kdf.iterations.toLong()).int(0)
+                is Kdf.Argon2id -> w.int(KDF_ARGON2ID).long(kdf.opsLimit).int(kdf.memLimitBytes)
+            }
+            val body = w.bytes(salt).bytes(keyCheck).toByteArray()
             check(body.size <= HEADER_SIZE)
             return body + ByteArray(HEADER_SIZE - body.size)
         }
@@ -80,9 +102,20 @@ class SqueakDB private constructor(
             fun parse(b: ByteArray): Header {
                 val r = BinReader(b)
                 if (!r.raw(MAGIC.size).contentEquals(MAGIC)) throw CorruptDatabaseException("Not a SqueakDB file")
-                val version = r.int()
-                if (version != FORMAT_VERSION) throw CorruptDatabaseException("Unsupported format version $version")
-                return Header(version, r.int(), r.bytes(), r.bytes())
+                return when (val version = r.int()) {
+                    // Version 1: PBKDF2 only.
+                    1 -> Header(1, Kdf.Pbkdf2(r.int()), r.bytes(), r.bytes())
+                    // Version 2: KDF id + parameters.
+                    2 -> {
+                        val kdf = when (val id = r.int()) {
+                            KDF_PBKDF2 -> Kdf.Pbkdf2(r.long().toInt()).also { r.int() }
+                            KDF_ARGON2ID -> Kdf.Argon2id(r.long(), r.int())
+                            else -> throw CorruptDatabaseException("Unknown key derivation $id")
+                        }
+                        Header(2, kdf, r.bytes(), r.bytes())
+                    }
+                    else -> throw CorruptDatabaseException("Unsupported format version $version")
+                }
             }
         }
     }
@@ -169,7 +202,7 @@ class SqueakDB private constructor(
         val newHeader: Header
         val newKey: ByteArray
         if (newPassphrase != null) {
-            val (h, k) = newHeader(newPassphrase, options.kdfIterations)
+            val (h, k) = newHeader(newPassphrase, options.kdf)
             newHeader = h; newKey = k
         } else {
             newHeader = header; newKey = recordKey
@@ -346,7 +379,9 @@ class SqueakDB private constructor(
 
     companion object {
         private val MAGIC = "SQUEAKDB".toByteArray(Charsets.US_ASCII)
-        private const val FORMAT_VERSION = 1
+        private const val FORMAT_VERSION = 2
+        private const val KDF_PBKDF2 = 1
+        private const val KDF_ARGON2ID = 2
         private const val HEADER_SIZE = 256
         private const val MAX_RECORD = 64 * 1024 * 1024
         private const val OP_PUT = 1
@@ -362,6 +397,7 @@ class SqueakDB private constructor(
          * @throws WrongPassphraseException if the passphrase does not unlock an existing database.
          */
         fun open(dir: File, passphrase: CharArray, options: Options = Options()): SqueakDB {
+            if (!Sodium.isReady) runBlocking { Sodium.init() } // Argon2id comes from libsodium
             dir.mkdirs()
             val file = File(dir, FILE_NAME)
             val isNew = !file.exists() || file.length() == 0L
@@ -370,7 +406,7 @@ class SqueakDB private constructor(
                 val header: Header
                 val key: ByteArray
                 if (isNew) {
-                    val (h, k) = newHeader(passphrase, options.kdfIterations)
+                    val (h, k) = newHeader(passphrase, options.kdf)
                     writeFully(channel, ByteBuffer.wrap(h.toBytes()), 0)
                     channel.force(true)
                     header = h; key = k
@@ -378,7 +414,7 @@ class SqueakDB private constructor(
                     val hb = ByteBuffer.allocate(HEADER_SIZE)
                     readFully(channel, hb, 0)
                     header = Header.parse(hb.array())
-                    val master = Crypto.pbkdf2(passphrase, header.salt, header.iterations)
+                    val master = deriveMaster(passphrase, header.salt, header.kdf)
                     key = Crypto.hkdf(master, header.salt, "squeak-db-records")
                     val checkKey = Crypto.hkdf(master, header.salt, "squeak-db-check")
                     master.fill(0)
@@ -390,7 +426,10 @@ class SqueakDB private constructor(
                         throw WrongPassphraseException()
                     }
                 }
-                return SqueakDB(file, channel, header, key, options).also { it.replay() }
+                val db = SqueakDB(file, channel, header, key, options).also { it.replay() }
+                // Older databases: re-encrypt everything under the current key derivation (same passphrase).
+                if (!isNew && options.upgradeKdf && header.kdf::class != options.kdf::class) db.compact(passphrase)
+                return db
             } catch (t: Throwable) {
                 channel.close()
                 throw t
@@ -401,14 +440,19 @@ class SqueakDB private constructor(
             file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE,
         )
 
-        private fun newHeader(passphrase: CharArray, iterations: Int): Pair<Header, ByteArray> {
+        private fun deriveMaster(passphrase: CharArray, salt: ByteArray, kdf: Kdf): ByteArray = when (kdf) {
+            is Kdf.Pbkdf2 -> Crypto.pbkdf2(passphrase, salt, kdf.iterations)
+            is Kdf.Argon2id -> Sodium.argon2id(passphrase, salt, kdf.opsLimit, kdf.memLimitBytes)
+        }
+
+        private fun newHeader(passphrase: CharArray, kdf: Kdf): Pair<Header, ByteArray> {
             val salt = Crypto.randomBytes(16)
-            val master = Crypto.pbkdf2(passphrase, salt, iterations)
+            val master = deriveMaster(passphrase, salt, kdf)
             val recordKey = Crypto.hkdf(master, salt, "squeak-db-records")
             val checkKey = Crypto.hkdf(master, salt, "squeak-db-check")
             master.fill(0)
             val check = Crypto.seal(checkKey, KEY_CHECK, MAGIC)
-            return Header(FORMAT_VERSION, iterations, salt, check) to recordKey
+            return Header(FORMAT_VERSION, kdf, salt, check) to recordKey
         }
 
         private fun aad(seq: Long, offset: Long): ByteArray = BinWriter().raw(MAGIC).long(seq).long(offset).toByteArray()

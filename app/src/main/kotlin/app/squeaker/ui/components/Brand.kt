@@ -15,7 +15,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.Dp
 import org.jetbrains.skia.Data
@@ -43,7 +43,7 @@ class SvgPainter(bytes: ByteArray) : Painter() {
         root.height = SVGLength(size.height, SVGLengthUnit.PX)
         root.preserveAspectRatio = SVGPreserveAspectRatio(SVGPreserveAspectRatioAlign.XMID_YMID, SVGPreserveAspectRatioScale.MEET)
         dom.setContainerSize(size.width, size.height)
-        drawIntoCanvas { canvas -> dom.render(canvas.nativeCanvas) }
+        drawIntoCanvas { canvas -> dom.render(canvas.skiaCanvas) }
     }
 }
 

@@ -23,17 +23,17 @@ class DemoController : AppController {
     }.timeInMillis
 
     private val meId = "me"
-    override val me = MutableStateFlow(MeUi(meId, "Marina Lopes", Presence.ONLINE, "♪ Listening to: Daft Punk – Digital Love", "sq1qd7k2m4xvbn3ht5wpcz6arfy8eu2ljs9g4hn7tq3kz5wmc6pxa2b"))
+    override val me = MutableStateFlow(MeUi(meId, "Eric Thompson", Presence.ONLINE, "♪ Listening to: Daft Punk – Digital Love", "sq1qd7k2m4xvbn3ht5wpcz6arfy8eu2ljs9g4hn7tq3kz5wmc6pxa2b"))
 
     override val contacts = MutableStateFlow(
         listOf(
-            ContactUi("ana", "Ana Clara", Presence.ONLINE, "Beach this weekend? 🏖️", "Haha you nudged me 😂", at(14, 32), 0, true, true),
-            ContactUi("bruno", "Bruno Costa", Presence.BUSY, "Deadline mode. Nudge at your own risk", "📎 trip-photos.zip", at(13, 5), 2, true, false),
-            ContactUi("camila", "Camila Rocha", Presence.AWAY, "brb, coffee ☕", "See you at 8!", at(11, 47), 0, false, false),
-            ContactUi("diego", "Diego Martins", Presence.ONLINE, "Building a synth 🎹", "Sent you the patch files", at(9, 20), 1, true, false),
-            ContactUi("elisa", "Elisa Nakamura", Presence.BE_RIGHT_BACK, "", "Thanks!! 💜", at(8, 2), 0, false, false),
-            ContactUi("felipe", "Felipe Andrade", Presence.OFFLINE, "Off the grid until Monday", "ok 👍", at(7, 15), 0, true, false),
-            ContactUi("gabi", "Gabriela Souza", Presence.OFFLINE, "", "Did you get the invite?", at(6, 40), 0, false, false),
+            ContactUi("jimmy", "Jimmy Supremo", Presence.ONLINE, "Beach this weekend? 🏖️", "Haha you nudged me 😂", at(14, 32), 0, true, true),
+            ContactUi("john", "John Carter", Presence.BUSY, "Deadline mode. Nudge at your own risk", "📎 trip-photos.zip", at(13, 5), 2, true, false),
+            ContactUi("sophie", "Sophie Bennett", Presence.AWAY, "brb, coffee ☕", "See you at 8!", at(11, 47), 0, false, false),
+            ContactUi("liam", "Liam Foster", Presence.ONLINE, "Building a synth 🎹", "Sent you the patch files", at(9, 20), 1, true, false),
+            ContactUi("mia", "Mia Chen", Presence.BE_RIGHT_BACK, "", "Thanks!! 💜", at(8, 2), 0, false, false),
+            ContactUi("noah", "Noah Reed", Presence.OFFLINE, "Off the grid until Monday", "ok 👍", at(7, 15), 0, true, false),
+            ContactUi("grace", "Grace Miller", Presence.OFFLINE, "", "Did you get the invite?", at(6, 40), 0, false, false),
         ),
     )
 
@@ -42,25 +42,25 @@ class DemoController : AppController {
     private val mixFile = FileUi("f3", "summer-mix-2026.flac", 96_400_000, 1f, TransferStatus.SEEDING, TransferDirection.UPLOAD, 820_000, 2)
 
     private val chats = mutableMapOf(
-        "ana" to MutableStateFlow(
+        "jimmy" to MutableStateFlow(
             listOf(
-                MessageUi("1", false, "ana", "Ana Clara", at(14, 12), MessageKind.TEXT, "Mariiii are you there?", DeliveryState.READ),
-                MessageUi("2", false, "ana", "Ana Clara", at(14, 12), MessageKind.TEXT, "I found the old MSN emoticons pack 😂", DeliveryState.READ),
-                MessageUi("3", true, meId, "Marina Lopes", at(14, 15), MessageKind.TEXT, "No wayyy 😄 send it!", DeliveryState.READ),
-                MessageUi("4", false, "ana", "Ana Clara", at(14, 16), MessageKind.FILE, "msn-emoticons.zip", DeliveryState.READ,
+                MessageUi("1", false, "jimmy", "Jimmy Supremo", at(14, 12), MessageKind.TEXT, "Ericcc are you there?", DeliveryState.READ),
+                MessageUi("2", false, "jimmy", "Jimmy Supremo", at(14, 12), MessageKind.TEXT, "I found the old MSN emoticons pack 😂", DeliveryState.READ),
+                MessageUi("3", true, meId, "Eric Thompson", at(14, 15), MessageKind.TEXT, "No wayyy 😄 send it!", DeliveryState.READ),
+                MessageUi("4", false, "jimmy", "Jimmy Supremo", at(14, 16), MessageKind.FILE, "msn-emoticons.zip", DeliveryState.READ,
                     FileUi("f0", "msn-emoticons.zip", 3_800_000, 1f, TransferStatus.COMPLETED, TransferDirection.DOWNLOAD, 0, 1)),
-                MessageUi("5", true, meId, "Marina Lopes", at(14, 21), MessageKind.TEXT, "This is pure 2005 nostalgia. And everything stays on our own computers now, no server in between 💜", DeliveryState.READ),
-                MessageUi("6", false, "ana", "Ana Clara", at(14, 24), MessageKind.TEXT, "Best part: the Nudge is back.", DeliveryState.READ),
-                MessageUi("7", true, meId, "Marina Lopes", at(14, 30), MessageKind.NUDGE, "You have just sent a Nudge!", DeliveryState.READ),
-                MessageUi("8", false, "ana", "Ana Clara", at(14, 32), MessageKind.TEXT, "Haha you nudged me 😂 my whole window shook", DeliveryState.READ),
-                MessageUi("9", false, "ana", "Ana Clara", at(14, 32), MessageKind.NUDGE, "Ana Clara just sent you a Nudge!", DeliveryState.READ),
-                MessageUi("10", true, meId, "Marina Lopes", at(14, 33), MessageKind.TEXT, "Payback accepted 😎 Beach on Saturday?", DeliveryState.DELIVERED),
+                MessageUi("5", true, meId, "Eric Thompson", at(14, 21), MessageKind.TEXT, "This is pure 2005 nostalgia. And everything stays on our own computers now, no server in between 💜", DeliveryState.READ),
+                MessageUi("6", false, "jimmy", "Jimmy Supremo", at(14, 24), MessageKind.TEXT, "Best part: the Nudge is back.", DeliveryState.READ),
+                MessageUi("7", true, meId, "Eric Thompson", at(14, 30), MessageKind.NUDGE, "You have just sent a Nudge!", DeliveryState.READ),
+                MessageUi("8", false, "jimmy", "Jimmy Supremo", at(14, 32), MessageKind.TEXT, "Haha you nudged me 😂 my whole window shook", DeliveryState.READ),
+                MessageUi("9", false, "jimmy", "Jimmy Supremo", at(14, 32), MessageKind.NUDGE, "Jimmy Supremo just sent you a Nudge!", DeliveryState.READ),
+                MessageUi("10", true, meId, "Eric Thompson", at(14, 33), MessageKind.TEXT, "Payback accepted 😎 Beach on Saturday?", DeliveryState.DELIVERED),
             ),
         ),
-        "bruno" to MutableStateFlow(
+        "john" to MutableStateFlow(
             listOf(
-                MessageUi("b1", false, "bruno", "Bruno Costa", at(12, 58), MessageKind.TEXT, "Here are all the photos from Ilhabela", DeliveryState.READ),
-                MessageUi("b2", false, "bruno", "Bruno Costa", at(13, 5), MessageKind.FILE, "trip-photos.zip", DeliveryState.DELIVERED, tripFile),
+                MessageUi("b1", false, "john", "John Carter", at(12, 58), MessageKind.TEXT, "Here are all the photos from Big Sur", DeliveryState.READ),
+                MessageUi("b2", false, "john", "John Carter", at(13, 5), MessageKind.FILE, "trip-photos.zip", DeliveryState.DELIVERED, tripFile),
             ),
         ),
     )
@@ -70,12 +70,12 @@ class DemoController : AppController {
     init {
         chats[ch("c1", "general")] = MutableStateFlow(
             listOf(
-                MessageUi("p1", false, "diego", "Diego Martins", at(10, 2), MessageKind.TEXT, "Rehearsal moved to Thursday 19h, same studio 🎸", DeliveryState.READ),
-                MessageUi("p2", false, "camila", "Camila Rocha", at(10, 9), MessageKind.TEXT, "Works for me! Bringing the new pedal", DeliveryState.READ),
-                MessageUi("p3", true, meId, "Marina Lopes", at(10, 14), MessageKind.TEXT, "Perfect. I uploaded the mix from Saturday, grab it in #files", DeliveryState.READ),
-                MessageUi("p4", true, meId, "Marina Lopes", at(10, 14), MessageKind.FILE, "summer-mix-2026.flac", DeliveryState.READ, mixFile),
-                MessageUi("p5", false, "ana", "Ana Clara", at(10, 31), MessageKind.TEXT, "Downloading from 3 of you at once, this is so fast 😮", DeliveryState.READ),
-                MessageUi("p6", false, "diego", "Diego Martins", at(11, 2), MessageKind.FILE, "setlist-final.pdf", DeliveryState.READ,
+                MessageUi("p1", false, "liam", "Liam Foster", at(10, 2), MessageKind.TEXT, "Rehearsal moved to Thursday 7pm, same studio 🎸", DeliveryState.READ),
+                MessageUi("p2", false, "sophie", "Sophie Bennett", at(10, 9), MessageKind.TEXT, "Works for me! Bringing the new pedal", DeliveryState.READ),
+                MessageUi("p3", true, meId, "Eric Thompson", at(10, 14), MessageKind.TEXT, "Perfect. I uploaded the mix from Saturday, grab it in #files", DeliveryState.READ),
+                MessageUi("p4", true, meId, "Eric Thompson", at(10, 14), MessageKind.FILE, "summer-mix-2026.flac", DeliveryState.READ, mixFile),
+                MessageUi("p5", false, "jimmy", "Jimmy Supremo", at(10, 31), MessageKind.TEXT, "Downloading from 3 of you at once, this is so fast 😮", DeliveryState.READ),
+                MessageUi("p6", false, "liam", "Liam Foster", at(11, 2), MessageKind.FILE, "setlist-final.pdf", DeliveryState.READ,
                     FileUi("f4", "setlist-final.pdf", 420_000, 0f, TransferStatus.OFFERED, TransferDirection.DOWNLOAD, 0, 4)),
             ),
         )
@@ -86,15 +86,15 @@ class DemoController : AppController {
             CommunityUi(
                 "c1", "Garage Band", "Rehearsals, setlists and recordings", listOf("general", "files", "gigs", "off-topic"),
                 listOf(
-                    MemberUi(meId, "Marina Lopes", Role.OWNER, Presence.ONLINE),
-                    MemberUi("diego", "Diego Martins", Role.ADMIN, Presence.ONLINE),
-                    MemberUi("ana", "Ana Clara", Role.MEMBER, Presence.ONLINE),
-                    MemberUi("camila", "Camila Rocha", Role.MEMBER, Presence.AWAY),
-                    MemberUi("felipe", "Felipe Andrade", Role.MEMBER, Presence.OFFLINE),
+                    MemberUi(meId, "Eric Thompson", Role.OWNER, Presence.ONLINE),
+                    MemberUi("liam", "Liam Foster", Role.ADMIN, Presence.ONLINE),
+                    MemberUi("jimmy", "Jimmy Supremo", Role.MEMBER, Presence.ONLINE),
+                    MemberUi("sophie", "Sophie Bennett", Role.MEMBER, Presence.AWAY),
+                    MemberUi("noah", "Noah Reed", Role.MEMBER, Presence.OFFLINE),
                 ),
                 isOwner = true, unread = 3,
             ),
-            CommunityUi("c2", "Photo Club SP", "Weekly photo walks", listOf("general", "files"), emptyList(), false, 0),
+            CommunityUi("c2", "Photo Club", "Weekly photo walks", listOf("general", "files"), emptyList(), false, 0),
             CommunityUi("c3", "Family", "", listOf("general", "files"), emptyList(), false, 12),
         ),
     )
@@ -111,12 +111,12 @@ class DemoController : AppController {
     )
 
     override val settings = MutableStateFlow(SettingsUi(endpoints = listOf("192.168.0.42:47800", "10.8.0.3:47800")))
-    override val nearby = MutableStateFlow(listOf(NearbyUi("x", "Lucas (Living room PC)", "192.168.0.17:47800")))
+    override val nearby = MutableStateFlow(listOf(NearbyUi("x", "Oliver (Living room PC)", "192.168.0.17:47800")))
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     override val events: SharedFlow<UiEvent> = _events
 
     override fun messages(conversationId: String): StateFlow<List<MessageUi>> = chats.getOrPut(conversationId) { MutableStateFlow(emptyList()) }
-    override fun typing(conversationId: String): StateFlow<Boolean> = MutableStateFlow(conversationId == "ana")
+    override fun typing(conversationId: String): StateFlow<Boolean> = MutableStateFlow(conversationId == "jimmy")
 
     override fun sendText(conversationId: String, text: String) {
         val m = MessageUi(System.nanoTime().toString(), true, meId, me.value.name, System.currentTimeMillis(), MessageKind.TEXT, Emoticons.apply(text), DeliveryState.SENT)
@@ -156,10 +156,10 @@ class DemoController : AppController {
     override fun shareToCommunity(communityId: String, channel: String, file: File) {}
     override fun communityFiles(communityId: String): StateFlow<List<FileUi>> = MutableStateFlow(
         listOf(
-            mixFile.copy(sharedBy = "Marina Lopes"),
-            FileUi("f4", "setlist-final.pdf", 420_000, 0f, TransferStatus.OFFERED, TransferDirection.DOWNLOAD, 0, 4, "Diego Martins"),
-            FileUi("f7", "rehearsal-0412.mp4", 1_340_000_000, 0.47f, TransferStatus.ACTIVE, TransferDirection.DOWNLOAD, 5_200_000, 3, "Camila Rocha"),
-            FileUi("f8", "logo-vector.svg", 88_000, 1f, TransferStatus.COMPLETED, TransferDirection.DOWNLOAD, 0, 2, "Ana Clara"),
+            mixFile.copy(sharedBy = "Eric Thompson"),
+            FileUi("f4", "setlist-final.pdf", 420_000, 0f, TransferStatus.OFFERED, TransferDirection.DOWNLOAD, 0, 4, "Liam Foster"),
+            FileUi("f7", "rehearsal-0412.mp4", 1_340_000_000, 0.47f, TransferStatus.ACTIVE, TransferDirection.DOWNLOAD, 5_200_000, 3, "Sophie Bennett"),
+            FileUi("f8", "logo-vector.svg", 88_000, 1f, TransferStatus.COMPLETED, TransferDirection.DOWNLOAD, 0, 2, "Jimmy Supremo"),
         ),
     )
     override fun updateSetting(key: String, value: Boolean) {
@@ -175,6 +175,11 @@ class DemoController : AppController {
         }
     }
     override fun setAccent(name: String) { settings.update { it.copy(accent = name) } }
+    override fun setNudgeSound(file: File?): String? {
+        if (file != null) app.squeaker.ui.nudge.Nudge.checkSound(file)?.let { return it }
+        settings.update { it.copy(nudgeSoundFile = file?.absolutePath, nudgeSoundName = file?.name) }
+        return null
+    }
     override fun dbInfo() = DbUi(
         "~/.squeaker/squeaker.sdb", 18_734_112, 4_812, 6_204, 1_392,
         linkedMapOf("messages" to 3_920, "message_keys" to 3_920, "contacts" to 7, "envelopes" to 611, "files" to 14, "communities" to 3, "settings" to 9),

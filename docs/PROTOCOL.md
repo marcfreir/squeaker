@@ -26,7 +26,7 @@ Both sides use **one identity** (an Ed25519 key) and **one data unit** (the sign
 | Event ids, hashes | BLAKE2b-256 (`crypto_generichash`), with a domain string |
 | Encryption to a person | X25519 sealed box (`crypto_box_seal`), with the X25519 key derived from the Ed25519 key |
 | Messenger links (P2P) | X25519 ephemeral handshake + AES-256-GCM, see `core/net/SecureChannel.kt` |
-| Local database | PBKDF2-SHA256 → HKDF → AES-256-GCM, see `core/db/SqueakDB.kt` |
+| Local database | Argon2id (`crypto_pwhash`) → HKDF → AES-256-GCM, see `core/db/SqueakDB.kt` |
 
 Domain separation: every hash and signature is prefixed by a fixed ASCII label and a zero byte, e.g. `"squeak-event-v1" 0x00 …`. That way a signature made for one purpose can't be reused for another.
 

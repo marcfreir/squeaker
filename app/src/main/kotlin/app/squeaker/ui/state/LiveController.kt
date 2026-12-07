@@ -7,6 +7,7 @@ import app.squeaker.core.model.ChatMessage
 import app.squeaker.core.model.FileRecord
 import app.squeaker.core.model.Presence
 import app.squeaker.core.net.TransferProgress
+import app.squeaker.ui.nudge.Nudge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -204,6 +205,8 @@ class LiveController(private val svc: MessengerService, private val dataDir: Fil
         readReceipts = svc.setting("read_receipts", true),
         allowNudges = svc.setting("allow_nudges", true),
         nudgeSound = svc.setting("nudge_sound", true),
+        nudgeSoundFile = svc.store.setting("nudge_sound_file")?.takeIf { it.isNotEmpty() && File(it).isFile },
+        nudgeSoundName = svc.store.setting("nudge_sound_name")?.takeIf { it.isNotEmpty() },
         lanDiscovery = svc.setting("lan_discovery", false),
         darkMode = svc.setting("dark_mode", false),
         accent = svc.store.setting("accent") ?: "SQUEAKER",
@@ -214,6 +217,25 @@ class LiveController(private val svc: MessengerService, private val dataDir: Fil
     override fun updateSetting(key: String, value: Boolean) {
         svc.setSetting(key, value)
         _settings.value = readSettings()
+    }
+
+    override fun setNudgeSound(file: File?): String? {
+        val soundsDir = File(dataDir, "sounds").apply { mkdirs() }
+        if (file == null) {
+            soundsDir.listFiles()?.forEach { it.delete() }
+            svc.store.setSetting("nudge_sound_file", "")
+            svc.store.setSetting("nudge_sound_name", "")
+        } else {
+            Nudge.checkSound(file)?.let { return it }
+            // Keep our own copy, so the sound survives the original being moved or deleted.
+            soundsDir.listFiles()?.forEach { it.delete() }
+            val copy = File(soundsDir, "nudge." + file.extension.lowercase())
+            file.copyTo(copy, overwrite = true)
+            svc.store.setSetting("nudge_sound_file", copy.absolutePath)
+            svc.store.setSetting("nudge_sound_name", file.name)
+        }
+        _settings.value = readSettings()
+        return null
     }
 
     override fun setAccent(name: String) {

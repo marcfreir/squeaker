@@ -16,7 +16,7 @@ One identity (an Ed25519 key you own) works on both sides. See [docs/PROTOCOL.md
 - **Your own database.** `SqueakDB` is an encrypted, append-only, log-structured store written for this app (no SQLite, no third-party engine).
 - **Kazaa/ICQ-style file sharing.** Files move directly between peers in hash-verified pieces, from several peers at once, and resume after a restart.
 - **Communities.** Channels, a shared file library and members. Posts are gossiped between members, so not everyone has to be online at the same time.
-- **Nudge.** Click the vibrating icon above the text box. Your friend's chat window physically shakes on their desktop while a loud buzz plays.
+- **Nudge.** Click the vibrating icon above the text box. Your friend's chat window physically shakes on their desktop while a loud buzz plays (or your own sound: WAV, MP3, OGG, FLAC or AIFF).
 - **Purple by default**, from the Squeaker bat logo, with a dark mode and other accent colors.
 
 ### Social (in progress, see the roadmap)
@@ -121,10 +121,10 @@ Files are split into 256 KiB pieces, and each piece has a SHA-256 hash in the fi
 
 ### SqueakDB
 ```
-[ 256-byte header ]  magic · version · PBKDF2 iterations · salt · sealed key-check
+[ 256-byte header ]  magic · version · key derivation (Argon2id) + parameters · salt · sealed key-check
 [ record ]*          length · sequence · AES-256-GCM( batch of PUT / DELETE )
 ```
-- **Encrypted at rest:** passphrase → PBKDF2-HMAC-SHA256 (310,000 rounds) → HKDF → record key. Without the passphrase the file looks like random bytes, and the passphrase is never stored.
+- **Encrypted at rest:** passphrase → Argon2id (libsodium, 3 passes over 256 MiB) → HKDF → record key. Argon2id needs a lot of memory per guess, which makes passphrase-guessing on GPUs slow and expensive. Without the passphrase the file looks like random bytes, and the passphrase is never stored. Older PBKDF2 databases are re-encrypted with Argon2id automatically the first time they're unlocked.
 - **Tamper-evident:** each record's tag covers its sequence number and file offset.
 - **Crash-safe:** appends are fsync'd. A half-written record at the end (power loss) is detected on open and cut off.
 - **Atomic batches:** a batch is one record, so it is written completely or not at all.
@@ -135,7 +135,7 @@ Files are split into 256 KiB pieces, and each piece has a SHA-256 hash in the fi
 ### The Nudge
 - Click the vibrating-phone **Nudge** button above the text box.
 - Your window and your friend's window jiggle across the desktop for about a second (`java.awt.Window.setLocation`). If the window is maximized, the content shakes instead.
-- A loud buzz plays on the receiving side. The sound is generated in code from a sawtooth plus a square wave with a fast tremolo, so no audio file is needed.
+- A loud buzz plays on the receiving side. The classic buzz is generated in code from a sawtooth plus a square wave with a fast tremolo. In **Settings → Privacy & Nudges** you can pick your own sound instead (WAV, MP3, OGG, FLAC or AIFF, first 4 seconds); Squeaker keeps a copy in its data folder.
 - As in MSN, there is a cooldown ("You cannot send a Nudge so often"). Receivers can turn Nudges off, and Nudges are muted while you're **Busy**.
 
 ## Honest limits (things to do next)

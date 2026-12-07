@@ -3,6 +3,8 @@ package app.squeaker.protocol
 import com.ionspin.kotlin.crypto.LibsodiumInitializer
 import com.ionspin.kotlin.crypto.box.Box
 import com.ionspin.kotlin.crypto.generichash.GenericHash
+import com.ionspin.kotlin.crypto.pwhash.PasswordHash
+import com.ionspin.kotlin.crypto.pwhash.crypto_pwhash_argon2id_ALG_ARGON2ID13
 import com.ionspin.kotlin.crypto.signature.Signature
 import com.ionspin.kotlin.crypto.util.LibsodiumRandom
 
@@ -13,6 +15,7 @@ import com.ionspin.kotlin.crypto.util.LibsodiumRandom
  *  - Ed25519            signatures (identities, events)
  *  - BLAKE2b-256        hashing (event ids)
  *  - X25519 sealed box  encryption to a recipient (direct messages through hubs)
+ *  - Argon2id           passphrase -> key (the local database)
  *
  * Call [Sodium.init] once at startup (it is cheap to call again).
  */
@@ -72,6 +75,20 @@ object Sodium {
     fun encryptionSecretKey(ed25519SecretKey: ByteArray): ByteArray {
         check()
         return Signature.ed25519SkToCurve25519(ed25519SecretKey.asUByteArray()).asByteArray()
+    }
+
+    /**
+     * Argon2id key derivation from a passphrase (libsodium `crypto_pwhash`).
+     * The bindings take the password as a String, which can't be wiped from memory afterwards;
+     * the CharArray the caller passed in still can be, and should be.
+     */
+    fun argon2id(passphrase: CharArray, salt: ByteArray, opsLimit: Long, memLimitBytes: Int, length: Int = 32): ByteArray {
+        check()
+        require(salt.size == 16) { "Argon2id salt must be 16 bytes" }
+        return PasswordHash.pwhash(
+            length, passphrase.concatToString(), salt.asUByteArray(), opsLimit.toULong(), memLimitBytes,
+            crypto_pwhash_argon2id_ALG_ARGON2ID13,
+        ).asByteArray()
     }
 
     /** Anonymous encryption to a recipient: only they can open it, and it does not reveal the sender. */
