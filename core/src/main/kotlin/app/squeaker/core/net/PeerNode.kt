@@ -16,6 +16,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -38,6 +39,22 @@ class PeerConnection(val channel: SecureChannel, val outbound: Boolean) {
     @Volatile var writingSince = 0L
         private set
 
+    /** Traffic on this link, for the console. */
+    val bytesIn = AtomicLong()
+    val bytesOut = AtomicLong()
+    val framesIn = AtomicLong()
+    val framesOut = AtomicLong()
+    @Volatile var pingSentAt = 0L
+    /** Round trip of the last answered ping, in ms (-1 = none yet). */
+    @Volatile var rttMs = -1L
+    @Volatile var lastPongAt = 0L
+
+    /** Sends a ping; the answer updates [rttMs]. */
+    fun ping(): Boolean {
+        pingSentAt = System.currentTimeMillis()
+        return send(Frame.Ping)
+    }
+
     private val queue = LinkedBlockingQueue<ByteArray>(QUEUE_FRAMES)
     private val writer = thread(name = "squeak-writer-${NetLog.short(peer.id)}", isDaemon = true) { writeLoop() }
 
@@ -45,6 +62,9 @@ class PeerConnection(val channel: SecureChannel, val outbound: Boolean) {
     fun send(frame: Frame): Boolean {
         if (!isOpen) return false
         val bytes = frame.encode()
+        bytesOut.addAndGet(bytes.size.toLong())
+        framesOut.incrementAndGet()
+        if (NetLog.trace) NetLog.show("→ ${NetLog.who(peer.id)}  ${frame.javaClass.simpleName}  ${bytes.size} B")
         val queued = try {
             queue.offer(bytes, QUEUE_WAIT_MS, TimeUnit.MILLISECONDS)
         } catch (e: InterruptedException) {
@@ -145,6 +165,48 @@ class PeerNode(
     }
 
     val isListening: Boolean get() = server?.isClosed == false
+
+    /** All open links, for the console. */
+    fun connections(): List<PeerConnection> = connections.values.filter { it.isOpen }
+
+    /**
+     * Network interfaces and what we do with each, for the console: "eth0  192.168.0.12  used",
+     * "docker0  172.17.0.1  skipped (exists only inside this computer)".
+     */
+    fun describeInterfaces(): List<String> = runCatching {
+        NetworkInterface.getNetworkInterfaces().toList().sortedBy { it.name }.flatMap { ni ->
+            val why = when {
+                !ni.isUp -> "skipped (down)"
+                ni.isLoopback -> "skipped (this computer only)"
+                ni.isVirtual || LOCAL_ONLY.any { ni.name.startsWith(it) } -> "skipped (exists only inside this computer)"
+                else -> "used"
+            }
+            ni.inetAddresses.toList().filter { it is java.net.Inet4Address }.map { "${ni.name.padEnd(12)} ${it.hostAddress.padEnd(16)} $why" }
+        }
+    }.getOrDefault(listOf("Couldn't read the network interfaces"))
+
+    /**
+     * Can we open a TCP connection to [host]:[port]? Tells "Squeaker isn't reachable there" (timeout:
+     * usually a firewall or a network that blocks computer-to-computer traffic) from "nothing listens"
+     * (refused: app closed, or another port).
+     */
+    fun probe(host: String, port: Int, timeoutMs: Int = 4000): String {
+        val t0 = System.currentTimeMillis()
+        return try {
+            Socket().use { s ->
+                s.connect(InetSocketAddress(host, port), timeoutMs)
+                "open: connected to $host:$port in ${System.currentTimeMillis() - t0} ms"
+            }
+        } catch (e: java.net.ConnectException) {
+            "refused: $host answered, but nothing is listening on port $port (is Squeaker running there? same port?)"
+        } catch (e: java.net.SocketTimeoutException) {
+            "timed out after ${timeoutMs / 1000}s: no answer from $host:$port (wrong address, computer off, or a firewall/network blocking it)"
+        } catch (e: java.net.UnknownHostException) {
+            "unknown host: $host"
+        } catch (e: Exception) {
+            "failed: ${e.javaClass.simpleName} ${e.message ?: ""}"
+        }
+    }
 
     fun stop() {
         stopped = true
@@ -250,11 +312,18 @@ class PeerNode(
         var reason = "closed"
         try {
             while (conn.isOpen) {
-                val frame = Frame.decode(conn.channel.receive())
+                val raw = conn.channel.receive()
+                val frame = Frame.decode(raw)
                 conn.lastSeen = System.currentTimeMillis()
+                conn.bytesIn.addAndGet(raw.size.toLong())
+                conn.framesIn.incrementAndGet()
+                if (NetLog.trace) NetLog.show("← ${NetLog.who(conn.peer.id)}  ${frame.javaClass.simpleName}  ${raw.size} B")
                 when (frame) {
                     Frame.Ping -> conn.send(Frame.Pong)
-                    Frame.Pong -> Unit
+                    Frame.Pong -> {
+                        conn.lastPongAt = conn.lastSeen
+                        if (conn.pingSentAt > 0) conn.rttMs = conn.lastSeen - conn.pingSentAt
+                    }
                     else -> listener.onFrame(conn, frame)
                 }
             }
@@ -279,13 +348,12 @@ class PeerNode(
                 when {
                     now - c.lastSeen > DEAD_AFTER_MS -> c.close("no reply for ${(now - c.lastSeen) / 1000}s")
                     c.writingSince != 0L && now - c.writingSince > STUCK_WRITE_MS -> c.close("write stuck")
-                    else -> scope.launch(Dispatchers.IO) { c.send(Frame.Ping) }
+                    else -> scope.launch(Dispatchers.IO) { c.ping() }
                 }
             }
         }
     }
 
-    /** Addresses other people can use to reach us (LAN, VPNs like Tailscale). */
     /** Every address of this computer, bridges included. */
     private fun ownAddresses(): List<String> = runCatching {
         NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }.mapNotNull { it.hostAddress }

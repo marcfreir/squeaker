@@ -62,6 +62,8 @@ data class PeerStatus(
     /** Their app and version, e.g. "Squeaker 1.0.0-beta.2" ("" = an older build). */
     val client: String = "",
     val features: List<String> = emptyList(),
+    /** They're connected but haven't accepted us as a contact yet (we added them; they still have to say yes). */
+    val awaitingAcceptance: Boolean = false,
 )
 
 /** Someone who connected to us but isn't a contact yet. */
@@ -172,6 +174,7 @@ class MessengerService(
 
     init {
         NetLog.open(File(dataDir, "logs"))
+        NetLog.names = { id -> if (id == myId) "me" else store.contact(id)?.shownName ?: _status.value[id]?.displayName }
     }
 
     // ---- lifecycle -----------------------------------------------------------------------
@@ -231,6 +234,18 @@ class MessengerService(
             if (endpoints.isNotEmpty()) launchConnect(t.first, endpoints)
         }
     }
+
+    /** Dials one contact now, at every address we know for them (the console's `connect`). */
+    fun dial(contactId: String): Boolean {
+        val c = store.contact(contactId) ?: return false
+        val endpoints = (learnedEndpoints[contactId].orEmpty() + c.endpoints).distinct()
+        if (endpoints.isEmpty()) return false
+        launchConnect(c.identity, endpoints)
+        return true
+    }
+
+    /** Addresses we'd try for [id], newest first. */
+    fun knownEndpoints(id: String): List<String> = (learnedEndpoints[id].orEmpty() + store.contact(id)?.endpoints.orEmpty()).distinct()
 
     /** Try to reach everyone again now (e.g. the "Reconnect" button). */
     fun reconnectNow() {
@@ -467,7 +482,9 @@ class MessengerService(
     fun sendText(contactId: String, text: String): ChatMessage {
         val msg = ChatMessage(Crypto.newId(), contactId, myId, System.currentTimeMillis(), MessageKind.TEXT, text.trim())
         store.saveMessage(msg)
-        if (node.send(contactId, Frame.Text(msg.id, msg.timestamp, msg.body))) store.updateState(msg.id, DeliveryState.SENT)
+        val sent = node.send(contactId, Frame.Text(msg.id, msg.timestamp, msg.body))
+        if (sent) store.updateState(msg.id, DeliveryState.SENT)
+        NetLog.show("message → ${NetLog.who(contactId)}  ${msg.body.length} chars  ${if (sent) "sent" else "queued (not connected)"}")
         changed(contactId)
         return msg
     }
@@ -508,6 +525,7 @@ class MessengerService(
         val msg = ChatMessage(Crypto.newId(), contactId, myId, now, MessageKind.NUDGE, "You have just sent a Nudge!", state = DeliveryState.SENT)
         store.saveMessage(msg)
         node.send(contactId, Frame.Nudge(msg.id, now))
+        NetLog.show("nudge → ${NetLog.who(contactId)}")
         changed(contactId)
         _events.tryEmit(ServiceEvent.NudgeSent(contactId))
         return NudgeResult.SENT
@@ -568,7 +586,9 @@ class MessengerService(
         val rec = swarm.share(file, setOf(contactId))
         val msg = ChatMessage(Crypto.newId(), contactId, myId, System.currentTimeMillis(), MessageKind.FILE, rec.manifest.name, rec.fileId)
         store.saveMessage(msg)
-        if (node.send(contactId, Frame.FileOffer(msg.id, msg.timestamp, rec.manifest))) store.updateState(msg.id, DeliveryState.SENT)
+        val offered = node.send(contactId, Frame.FileOffer(msg.id, msg.timestamp, rec.manifest))
+        if (offered) store.updateState(msg.id, DeliveryState.SENT)
+        NetLog.show("file → ${NetLog.who(contactId)}  ${rec.manifest.name}  ${rec.manifest.size} B  ${if (offered) "offered" else "queued (not connected)"}")
         changed(contactId)
         return msg
     }
@@ -1072,7 +1092,7 @@ class MessengerService(
     override fun onDisconnected(conn: PeerConnection) {
         val id = conn.peer.id
         val now = System.currentTimeMillis()
-        _status.update { s -> s[id]?.let { s + (id to it.copy(presence = Presence.OFFLINE, typing = false, lastSeen = now)) } ?: s }
+        _status.update { s -> s[id]?.let { s + (id to it.copy(presence = Presence.OFFLINE, typing = false, lastSeen = now, awaitingAcceptance = false)) } ?: s }
         swarm.onPeerDisconnected(id)
         avatarAnnounced.remove(conn)
         // Try again soon: if they only restarted the app or switched networks, we find them in seconds.
@@ -1102,6 +1122,7 @@ class MessengerService(
         when (frame) {
             is Frame.Text -> if (contact) {
                 if (!store.hasMessage(frame.id)) {
+                    NetLog.show("message ← ${NetLog.who(from)}  ${frame.body.length} chars")
                     val ts = frame.timestamp.coerceAtMost(System.currentTimeMillis() + 60_000)
                     store.saveMessage(ChatMessage(frame.id, from, from, ts, MessageKind.TEXT, frame.body.take(MAX_TEXT), state = DeliveryState.DELIVERED))
                 }
@@ -1110,6 +1131,7 @@ class MessengerService(
                 changed(from)
             }
             is Frame.Ack -> {
+                if (frame.state == DeliveryState.DELIVERED) NetLog.show("${NetLog.who(from)} confirmed delivery of ${NetLog.short(frame.messageId)}")
                 val m = store.message(frame.messageId)
                 if (m != null && m.authorId == myId && m.conversationId == from) {
                     store.updateState(m.id, frame.state)
@@ -1122,8 +1144,12 @@ class MessengerService(
                     s + (from to cur.copy(typing = frame.active, typingUntil = System.currentTimeMillis() + 6000))
                 }
             }
-            is Frame.Nudge -> if (contact) onNudge(from, frame)
+            is Frame.Nudge -> if (contact) {
+                NetLog.show("nudge ← ${NetLog.who(from)}")
+                onNudge(from, frame)
+            }
             is Frame.FileOffer -> if (contact) {
+                NetLog.show("file offer ← ${NetLog.who(from)}  ${frame.manifest.name}  ${frame.manifest.size} B")
                 swarm.registerOffer(frame.manifest, from, from)
                 if (!store.hasMessage(frame.messageId)) {
                     store.saveMessage(
@@ -1151,6 +1177,10 @@ class MessengerService(
                 _avatars.update { it + (from to frame.image) }
             }
             is Frame.Unknown -> Unit // from a newer version: ignore
+            Frame.RequestPending -> {
+                _status.update { s -> s[from]?.let { s + (from to it.copy(awaitingAcceptance = true)) } ?: s }
+                NetLog.show("${NetLog.who(from)} is connected but hasn't accepted you as a contact yet")
+            }
             is Frame.ChunkRequest -> swarm.onChunkRequest(from, frame)
             is Frame.ChunkData -> swarm.onChunkData(from, frame)
             is Frame.ChunkUnavailable -> swarm.onChunkUnavailable(from, frame)
@@ -1211,6 +1241,9 @@ class MessengerService(
             val isNew = _requests.value.none { it.id == id && it.displayName == p.displayName.take(64) }
             addRequest(conn.peer, p.displayName.take(64))
             if (isNew) _events.tryEmit(ServiceEvent.ContactRequest(id, p.displayName))
+            // Let them know why nothing they send shows up yet.
+            if ("request-status" in p.features) conn.send(Frame.RequestPending)
+            NetLog.show("${NetLog.who(id)} wants to add you (contact request)")
         }
     }
 
@@ -1262,7 +1295,7 @@ class MessengerService(
         const val MAX_ENDPOINTS = 10
         const val CHAIN_BATCH = 200
         /** What this version understands, sent in our profile so newer frames only go to apps that know them. */
-        val FEATURES = listOf("avatar", "communities-v2", "unknown-frames-ok")
+        val FEATURES = listOf("avatar", "communities-v2", "unknown-frames-ok", "request-status")
         /** How far back unconfirmed messages are sent again after a reconnect. */
         const val RESEND_WINDOW_MS = 14L * 24 * 3600 * 1000
         const val NUDGE_COOLDOWN_MS = 10_000L

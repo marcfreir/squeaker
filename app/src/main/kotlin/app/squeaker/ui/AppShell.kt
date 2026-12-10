@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -76,7 +77,7 @@ import app.squeaker.ui.theme.SqueakerTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-enum class Tab { HOME, CHATS, COMMUNITIES, TRANSFERS, SETTINGS }
+enum class Tab { HOME, CHATS, COMMUNITIES, TRANSFERS, CONSOLE, SETTINGS }
 
 sealed interface Overlay {
     data object AddContact : Overlay
@@ -160,6 +161,7 @@ fun AppShell(
                             onAddContact = { overlay = Overlay.AddContact },
                             onToast = { toast = it },
                         )
+                        Tab.CONSOLE -> app.squeaker.ui.screens.ConsoleScreen(controller)
                         Tab.CHATS -> ChatsScreen(
                             controller, chat, onSelect = { chat = it }, onAddContact = { overlay = Overlay.AddContact },
                             onShowSafety = { overlay = Overlay.Safety(it) }, onToast = { toast = it },
@@ -237,6 +239,7 @@ private fun NavRail(controller: AppController, tab: Tab, onTab: (Tab) -> Unit) {
     val communities by controller.communities.collectAsState()
     val transfers by controller.transfers.collectAsState()
     val me by controller.me.collectAsState()
+    val settings by controller.settings.collectAsState()
     Column(
         Modifier.width(78.dp).fillMaxHeight().background(c.railBrush).padding(vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -251,6 +254,7 @@ private fun NavRail(controller: AppController, tab: Tab, onTab: (Tab) -> Unit) {
         RailItem(Icons.Rounded.Groups, "Groups", tab == Tab.COMMUNITIES, communities.sumOf { it.unread } + communities.count { it.invited }) { onTab(Tab.COMMUNITIES) }
         RailItem(Icons.Rounded.SwapVert, "Files", tab == Tab.TRANSFERS, transfers.count { it.status == TransferStatus.ACTIVE }) { onTab(Tab.TRANSFERS) }
         Spacer(Modifier.weight(1f))
+        if (settings.showConsole) RailItem(Icons.Rounded.Terminal, "Console", tab == Tab.CONSOLE, 0) { onTab(Tab.CONSOLE) }
         RailItem(Icons.Rounded.Settings, "Settings", tab == Tab.SETTINGS, 0) { onTab(Tab.SETTINGS) }
         Spacer(Modifier.height(10.dp))
         Avatar(me.name, 40.dp, me.presence, seed = me.id)

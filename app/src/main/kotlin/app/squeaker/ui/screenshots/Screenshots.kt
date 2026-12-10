@@ -42,6 +42,7 @@ fun main(args: Array<String>) {
     shot("04b-community-invitation") { AppShell(DemoController(), null, Tab.COMMUNITIES, initialCommunity = "c4") }
     shot("05-transfers") { AppShell(DemoController(), null, Tab.TRANSFERS) }
     shot("06-settings-database") { AppShell(DemoController(), null, Tab.SETTINGS) }
+    shot("06b-console") { AppShell(DemoController(), null, Tab.CONSOLE) }
     shot("07-safety-number") { AppShell(DemoController(), null, Tab.CHATS, initialChat = "sophie", initialOverlay = Overlay.Safety("sophie")) }
     shot("08-dark-mode") {
         AppShell(DemoController().apply { updateSetting("dark_mode", true) }, null, Tab.CHATS, initialChat = "jimmy")

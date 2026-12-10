@@ -176,6 +176,24 @@ class DemoController : AppController {
     }
     override fun setMyAvatar(file: File?): String? = null
     override fun connectionReport(): String = "Squeaker connection report (demo)\nMe: port 47800, listening: yes\n• Jimmy Supremo: connected"
+    override val consoleLines = MutableStateFlow(listOf(
+        "Squeaker console. Type help for commands. Message contents are never shown here.",
+        "19:42:01.118  ---- Squeaker started ----",
+        "19:42:01.402  dialed 7Hq2Lx at 192.168.0.23:47800",
+        "19:42:01.415  link 7Hq2Lx up (out)",
+        "19:42:03.990  message ← Jimmy Supremo (7Hq2Lx)  41 chars",
+        "19:42:04.120  file → Sophie Bennett (Qm81aZ)  rehearsal-take3.mp3  8.4 MB  offered",
+        "19:42:09.551  transfer upload: rehearsal-take3.mp3  active  (8.4 MB)",
+        "> ping jimmy",
+        "ping Jimmy Supremo…",
+        "19:42:12.004  pong from Jimmy Supremo: 4 ms",
+        "> traffic",
+        "  peer                               in        out  frames in/out   rtt",
+        "  Jimmy Supremo (7Hq2Lx)          18.2 KB     9.7 KB  212/198        4 ms",
+        "  Sophie Bennett (Qm81aZ)          3.1 KB     6.2 MB  40/811         12 ms",
+    ))
+    override fun runCommand(line: String) { consoleLines.update { it + "> $line" + "(demo) commands run in the real app" } }
+    override fun completeCommand(prefix: String) = listOf("help", "status", "peers", "ping", "probe").filter { it.startsWith(prefix) }
     override fun reconnect() { _events.tryEmit(UiEvent.Toast("Reconnecting…")) }
     override fun addContact(code: String): Result<String> = Result.failure(IllegalArgumentException("Demo mode"))
     override fun acceptRequest(peerId: String) { requests.update { l -> l.filterNot { it.id == peerId } } }

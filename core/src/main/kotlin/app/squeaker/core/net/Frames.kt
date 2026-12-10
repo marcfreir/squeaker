@@ -57,6 +57,9 @@ sealed class Frame {
     data class AvatarRequest(val hash: String) : Frame()
     class AvatarData(val image: ByteArray) : Frame()
 
+    /** "I'm connected, but you're not my contact yet: I still have to accept you." */
+    data object RequestPending : Frame()
+
     /** A frame from a newer version that we don't understand: ignored instead of dropping the link. */
     data class Unknown(val tag: Int) : Frame()
 
@@ -88,6 +91,7 @@ sealed class Frame {
             is AvatarInfo -> w.byte(22).string(hash)
             is AvatarRequest -> w.byte(23).string(hash)
             is AvatarData -> w.byte(24).bytes(image)
+            RequestPending -> w.byte(25)
             is Unknown -> error("Unknown frames can't be sent")
             Ping -> w.byte(17)
             Pong -> w.byte(18)
@@ -126,6 +130,7 @@ sealed class Frame {
                 22 -> AvatarInfo(r.string())
                 23 -> AvatarRequest(r.string())
                 24 -> AvatarData(r.bytes())
+                25 -> RequestPending
                 else -> Unknown(tag)
             }
         }

@@ -29,6 +29,8 @@ data class ContactUi(
     val typing: Boolean,
     /** When we last had a live link to them (0 = not since the app started). */
     val lastSeen: Long = 0,
+    /** Connected, but they haven't accepted you as a contact yet. */
+    val awaitingAcceptance: Boolean = false,
 )
 
 /** Someone who connected and wants to be your contact. [sameNameAs]: an existing contact with the same name (maybe their old profile). */
@@ -120,6 +122,8 @@ data class SettingsUi(
     val lanDiscovery: Boolean = false,
     /** Closing the window keeps Squeaker running in the tray, so waiting messages still go out. */
     val keepRunning: Boolean = true,
+    /** Show the Console tab (network activity and commands). */
+    val showConsole: Boolean = false,
     val darkMode: Boolean = false,
     val accent: String = "SQUEAKER",
     val port: Int = 47800,
@@ -185,6 +189,12 @@ interface AppController {
     fun setMyAvatar(file: File?): String?
     /** A text you can copy and send when people can't connect: addresses, versions, recent connection events. */
     fun connectionReport(): String
+
+    /** Console: everything shown so far (newest last), and running a command line. */
+    val consoleLines: StateFlow<List<String>>
+    fun runCommand(line: String)
+    /** Command names starting with [prefix], for Tab completion. */
+    fun completeCommand(prefix: String): List<String>
     fun safetyNumber(contactId: String): String
     fun setVerified(contactId: String, verified: Boolean)
 

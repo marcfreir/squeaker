@@ -122,4 +122,25 @@ class NetworkScenarioTest {
             root.deleteRecursively()
         }
     }
+
+    @Test fun `only one side needs to add the other`() {
+        val root = Files.createTempDirectory("squeaker-oneway").toFile()
+        val a = Peer("Eric", File(root, "a"), freePort()).start()
+        val b = Peer("Jimmy", File(root, "b"), freePort()).start()
+        try {
+            val jimmy = a.svc.addContact(b.svc.currentInvite().toText())
+            waitFor("Jimmy gets a request") { b.svc.contactRequests.value.any { it.id == a.id } }
+            waitFor("Eric sees he's waiting") { a.svc.status.value[jimmy.id]?.awaitingAcceptance == true }
+            a.svc.sendText(jimmy.id, "hi, it's Eric")
+            b.svc.acceptRequest(a.id)
+            waitFor("message arrives after accepting") { b.svc.messages(a.id).any { it.body == "hi, it's Eric" } }
+            waitFor("no longer waiting") { a.svc.status.value[jimmy.id]?.awaitingAcceptance == false && linked(a, b) }
+            val console = app.squeaker.core.console.Console(a.svc)
+            assertTrue(console.run("peers").any { "CONNECTED" in it })
+            assertTrue(console.run("bogus").single().startsWith("Unknown command"))
+        } finally {
+            runCatching { a.stop() }; runCatching { b.stop() }
+            root.deleteRecursively()
+        }
+    }
 }

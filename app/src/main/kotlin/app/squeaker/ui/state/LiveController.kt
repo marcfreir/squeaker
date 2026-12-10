@@ -57,6 +57,7 @@ class LiveController(private val svc: MessengerService, private val dataDir: Fil
                 personalMessage = st?.personalMessage ?: "", lastMessage = last?.let { preview(it) } ?: "",
                 lastTime = last?.timestamp ?: 0, unread = svc.unreadCount(c.id), verified = c.verified, typing = st?.typing == true,
                 lastSeen = st?.lastSeen ?: 0,
+                awaitingAcceptance = st?.awaitingAcceptance == true,
             )
         }.sortedByDescending { it.lastTime }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -235,6 +236,24 @@ class LiveController(private val svc: MessengerService, private val dataDir: Fil
 
     override fun connectionReport(): String = svc.connectionReport()
 
+    private val console = app.squeaker.core.console.Console(svc)
+    private val _console = MutableStateFlow(listOf("Squeaker console. Type help for commands. Message contents are never shown here."))
+    override val consoleLines: StateFlow<List<String>> = _console
+
+    init {
+        scope.launch { app.squeaker.core.net.NetLog.feed.collect { line -> appendConsole(listOf(line)) } }
+    }
+
+    private fun appendConsole(lines: List<String>) = _console.update { (it + lines).takeLast(3000) }
+
+    override fun runCommand(line: String) {
+        val cmd = line.trim()
+        if (cmd.equals("clear", ignoreCase = true)) { _console.value = emptyList(); return }
+        appendConsole(listOf("> $cmd") + console.run(cmd))
+    }
+
+    override fun completeCommand(prefix: String): List<String> = console.complete(prefix)
+
     override fun addContact(code: String): Result<String> = runCatching { svc.addContact(code).shownName }
 
     override fun acceptRequest(peerId: String) = svc.acceptRequest(peerId)
@@ -273,6 +292,7 @@ class LiveController(private val svc: MessengerService, private val dataDir: Fil
         nudgeSoundName = svc.store.setting("nudge_sound_name")?.takeIf { it.isNotEmpty() },
         lanDiscovery = svc.setting("lan_discovery", false),
         keepRunning = svc.setting("keep_running", true),
+        showConsole = svc.setting("show_console", false),
         darkMode = svc.setting("dark_mode", false),
         accent = svc.store.setting("accent") ?: "SQUEAKER",
         port = svc.node.port,

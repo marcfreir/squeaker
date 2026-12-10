@@ -21,6 +21,8 @@
 - **Profile pictures** (Settings → Your profile picture), sent only to contacts and community members.
 - **Keep running in the tray** when the window is closed (on by default), so messages and files waiting for offline friends still go out.
 - **Copy connection report** in Settings → Network, to troubleshoot connections.
+- **Console** (Settings → Network → Show the console): live connections, messages, Nudges and files going in and out (who, type and size, never contents) and commands: `status`, `peers`, `ping`, `connect`, `probe`, `addrs`, `traffic`, `trace on`, `transfers`, `requests`, `accept`, `nudge`, `invite`, `report`, `log`.
+- When only one person adds the other, the chat says so: "waiting for them to accept you", or why you're not connected yet.
 
 ### Changed
 - Communities use a new format. **Communities created with beta 1 can't be opened by beta 2:** create them again. Chats, contacts and files are not affected.

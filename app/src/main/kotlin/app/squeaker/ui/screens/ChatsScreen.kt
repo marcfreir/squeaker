@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.Refresh
@@ -102,6 +103,32 @@ fun ChatsScreen(
             deleting = null
             onToast("${ct.name} was deleted from your contacts")
         }
+    }
+}
+
+/**
+ * Explains, inside the chat, why nothing is happening yet: never connected since start, or connected but
+ * not accepted. Messages written meanwhile wait and are delivered automatically.
+ */
+@Composable
+private fun ConnectionHint(contact: ContactUi) {
+    val c = SqueakerTheme.colors
+    val first = contact.name.substringBefore(' ')
+    val text = when {
+        contact.awaitingAcceptance ->
+            "$first's Squeaker is connected, but $first hasn't accepted you yet. They see your request at the top of their contacts. " +
+                "Anything you send now is delivered as soon as they accept."
+        contact.presence == Presence.OFFLINE && contact.lastSeen == 0L ->
+            "Not connected to $first yet. Only one of you needs to add the other: Squeaker connects as soon as one computer can reach " +
+                "the other, and $first then gets a request to accept. If nothing happens within a minute, $first's computer may not accept " +
+                "connections (firewall, university or office network): ask $first to add your invite code too, or use Tailscale on both. " +
+                "Messages you write now wait and are sent when you connect."
+        else -> return
+    }
+    Row(Modifier.fillMaxWidth().background(c.tint).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+        Icon(Icons.Rounded.Info, null, tint = c.accent.c600, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(text, color = c.text, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -353,7 +380,10 @@ private fun ConversationPane(controller: AppController, contact: ContactUi, onSh
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(contact.name, color = c.text, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.width(8.dp))
-                    Text("(${contact.presence.label})", color = c.textMuted, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (contact.awaitingAcceptance) "(connected, waiting for them to accept you)" else "(${contact.presence.label})",
+                        color = c.textMuted, style = MaterialTheme.typography.bodyMedium,
+                    )
                     if (contact.presence == Presence.OFFLINE && contact.lastSeen > 0) {
                         Spacer(Modifier.width(6.dp))
                         Text("· last seen ${app.squeaker.ui.components.formatAgo(contact.lastSeen)}", color = c.textMuted, style = MaterialTheme.typography.bodySmall)
@@ -393,6 +423,7 @@ private fun ConversationPane(controller: AppController, contact: ContactUi, onSh
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
+        ConnectionHint(contact)
         MessageActionsHost(controller, contact.id, onToast) { onAction ->
             MessageList(
                 messages, showAuthors = false, typingName = if (typing) contact.name.substringBefore(' ') else null,

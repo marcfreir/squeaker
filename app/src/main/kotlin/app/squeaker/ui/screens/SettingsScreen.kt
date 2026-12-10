@@ -107,6 +107,11 @@ fun SettingsScreen(controller: AppController, onChangePassphrase: () -> Unit, on
                         "Squeaker stays in the tray (near the clock), so messages and files waiting for friends still go out when they come online",
                         s.keepRunning,
                     ) { controller.updateSetting("keep_running", it) }
+                    Toggle(
+                        "Show the console",
+                        "A terminal-style tab with live connection, message and file activity (never contents) and commands like ping and probe",
+                        s.showConsole,
+                    ) { controller.updateSetting("show_console", it) }
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         GhostButton("Reconnect now", Modifier.weight(1f)) {
