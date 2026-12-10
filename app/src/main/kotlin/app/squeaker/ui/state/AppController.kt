@@ -1,10 +1,14 @@
 package app.squeaker.ui.state
 
+import androidx.compose.ui.graphics.ImageBitmap
 import app.squeaker.core.NudgeResult
 import app.squeaker.core.model.DeliveryState
+import app.squeaker.core.model.Governance
+import app.squeaker.core.model.MemberStatus
 import app.squeaker.core.model.MessageKind
 import app.squeaker.core.model.Presence
 import app.squeaker.core.model.Role
+import app.squeaker.core.model.StrikeLevel
 import app.squeaker.core.model.TransferDirection
 import app.squeaker.core.model.TransferStatus
 import kotlinx.coroutines.flow.SharedFlow
@@ -23,7 +27,15 @@ data class ContactUi(
     val unread: Int,
     val verified: Boolean,
     val typing: Boolean,
+    /** When we last had a live link to them (0 = not since the app started). */
+    val lastSeen: Long = 0,
 )
+
+/** Someone who connected and wants to be your contact. [sameNameAs]: an existing contact with the same name (maybe their old profile). */
+data class RequestUi(val id: String, val name: String, val sameNameAs: String? = null)
+
+/** Your invite code and when it stops working. */
+data class InviteUi(val code: String, val expiresAt: Long)
 
 data class FileUi(
     val fileId: String,
@@ -51,7 +63,22 @@ data class MessageUi(
     val file: FileUi? = null,
 )
 
-data class MemberUi(val id: String, val name: String, val role: Role, val presence: Presence)
+data class StrikeUi(val level: StrikeLevel, val reason: String, val byName: String, val at: Long)
+
+data class MemberUi(
+    val id: String,
+    val name: String,
+    val role: Role,
+    val presence: Presence,
+    val status: MemberStatus = MemberStatus.ACTIVE,
+    val strikes: List<StrikeUi> = emptyList(),
+    /** What you may do to this member (empty for yourself and when you have no rights over them). */
+    val actions: List<Governance.Action> = emptyList(),
+) {
+    val strikePoints get() = strikes.sumOf { it.level.points }
+}
+
+data class BannedUi(val id: String, val name: String, val reason: String, val byName: String, val at: Long)
 
 data class CommunityUi(
     val id: String,
@@ -61,7 +88,17 @@ data class CommunityUi(
     val members: List<MemberUi>,
     val isOwner: Boolean,
     val unread: Int = 0,
-)
+    /** Your role, or null while you're only invited. */
+    val myRole: Role? = if (isOwner) Role.OWNER else Role.MEMBER,
+    /** You were invited and haven't answered yet. */
+    val invited: Boolean = false,
+    val invitedBy: String = "",
+    val banned: List<BannedUi> = emptyList(),
+    val canInvite: Boolean = isOwner,
+    val canUnban: Boolean = isOwner,
+) {
+    val activeMembers get() = members.filter { it.status == MemberStatus.ACTIVE }
+}
 
 data class DbUi(
     val path: String,
@@ -81,6 +118,8 @@ data class SettingsUi(
     /** Original file name of that sound, for display. */
     val nudgeSoundName: String? = null,
     val lanDiscovery: Boolean = false,
+    /** Closing the window keeps Squeaker running in the tray, so waiting messages still go out. */
+    val keepRunning: Boolean = true,
     val darkMode: Boolean = false,
     val accent: String = "SQUEAKER",
     val port: Int = 47800,
@@ -93,6 +132,7 @@ sealed interface UiEvent {
     data class Nudge(val conversationId: String, val fromName: String, val incoming: Boolean) : UiEvent
     data class Toast(val text: String) : UiEvent
     data class ContactRequest(val peerId: String, val name: String) : UiEvent
+    data class CommunityInvite(val communityId: String, val name: String, val invitedBy: String) : UiEvent
 }
 
 /**
@@ -106,6 +146,10 @@ interface AppController {
     val transfers: StateFlow<List<FileUi>>
     val settings: StateFlow<SettingsUi>
     val nearby: StateFlow<List<NearbyUi>>
+    /** People who added you and are waiting for you to accept. */
+    val requests: StateFlow<List<RequestUi>>
+    /** Profile pictures by id (yours too). Used by [app.squeaker.ui.components.Avatar]. */
+    val avatars: StateFlow<Map<String, ImageBitmap>>
     val events: SharedFlow<UiEvent>
 
     fun messages(conversationId: String): StateFlow<List<MessageUi>>
@@ -128,15 +172,35 @@ interface AppController {
     fun setPersonalMessage(text: String)
     fun setDisplayName(name: String)
 
-    fun myInviteCode(): String
+    /** Your current invite code; renewed automatically near expiry or when your addresses change. [forceNew] makes a new one now. */
+    fun myInvite(forceNew: Boolean = false): InviteUi
+    /** Try to reach everyone right now (after waking from sleep, changing Wi-Fi, …). */
+    fun reconnect()
     fun addContact(code: String): Result<String>
     fun acceptRequest(peerId: String)
     fun declineRequest(peerId: String)
+    /** Removes the contact (and with [deleteHistory], your chat with them) from this device. */
+    fun deleteContact(contactId: String, deleteHistory: Boolean)
+    /** Sets your profile picture (null removes it). Returns an error message, or null if it worked. */
+    fun setMyAvatar(file: File?): String?
+    /** A text you can copy and send when people can't connect: addresses, versions, recent connection events. */
+    fun connectionReport(): String
     fun safetyNumber(contactId: String): String
     fun setVerified(contactId: String, verified: Boolean)
 
     fun createCommunity(name: String, description: String): String
-    fun invite(communityId: String, contactId: String)
+    /** Each returns an error message, or null when it worked. */
+    fun invite(communityId: String, contactId: String): String?
+    fun acceptInvitation(communityId: String): String?
+    fun declineInvitation(communityId: String): String?
+    fun leaveCommunity(communityId: String): String?
+    fun setAdmin(communityId: String, memberId: String, admin: Boolean): String?
+    fun transferOwnership(communityId: String, memberId: String): String?
+    fun strike(communityId: String, memberId: String, level: StrikeLevel, reason: String, remove: Boolean): String?
+    fun clearStrikes(communityId: String, memberId: String): String?
+    fun removeMember(communityId: String, memberId: String): String?
+    fun ban(communityId: String, memberId: String, reason: String): String?
+    fun unban(communityId: String, bannedId: String): String?
     fun postToCommunity(communityId: String, channel: String, text: String)
     fun shareToCommunity(communityId: String, channel: String, file: File)
     fun communityFiles(communityId: String): StateFlow<List<FileUi>>

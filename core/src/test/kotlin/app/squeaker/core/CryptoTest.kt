@@ -57,6 +57,23 @@ class CryptoTest {
         assertFailsWith<Exception> { ContactCard.fromBytes(bytes) }
     }
 
+    @Test fun `invite codes expire`() {
+        val day = 24 * 3600_000L
+        val issued = System.currentTimeMillis() - 2 * day
+        val old = ContactCard.create(ana, listOf("192.168.0.10:47800"), now = issued)
+        assertTrue(old.isExpired())
+        val e = assertFailsWith<app.squeaker.core.crypto.ExpiredInviteException> { ContactCard.parse(old.toText()) }
+        assertTrue("Ana" in e.message!!)
+        val fresh = ContactCard.create(ana, listOf("192.168.0.10:47800"))
+        assertEquals(fresh.expiresAt - fresh.issuedAt, ContactCard.DEFAULT_TTL_MS)
+        // Line breaks and spaces from chat apps don't matter.
+        val wrapped = fresh.toText().chunked(40).joinToString("\n  ")
+        assertEquals(ana.public, ContactCard.parse(wrapped).identity)
+        // The expiry is signed: changing it breaks the signature.
+        val stretched = ContactCard(fresh.displayName, fresh.identity, fresh.endpoints, fresh.issuedAt, fresh.expiresAt + day, fresh.signature)
+        assertFailsWith<Exception> { ContactCard.fromBytes(stretched.toBytes()) }
+    }
+
     @Test fun `safety numbers match on both sides`() {
         val a = SafetyNumber.of(ana.public, bruno.public)
         val b = SafetyNumber.of(bruno.public, ana.public)

@@ -165,8 +165,36 @@ Unchanged from the messenger design; summarized here for completeness:
 
 - **Link:** SIGMA-style handshake with ephemeral X25519 and Ed25519 signatures over the transcript, then AES-256-GCM frames with counter nonces (`SecureChannel.kt`).
 - **Frames:** profile and presence, text, delivery and read acks, typing, **Nudge**, file offers and pieces, community updates, sender keys, group posts, sync (`Frames.kt`).
-- **Communities:** a member list signed by the owner, plus sender-key group encryption with signed posts, relayed member to member (`SenderKeys.kt`).
+- **Communities:** a chain of signed versions (below), plus sender-key group encryption with signed posts, relayed member to member (`SenderKeys.kt`).
 - **Files:** 256 KiB pieces, each SHA-256 checked, downloaded from several peers at once, resumable (`FileSwarm.kt`).
+
+### 8.1 Connections that stay up
+
+- Each link sends a ping every 15 s. A link with no traffic for 50 s, or stuck writing for 20 s, is closed; reads time out after 75 s. This catches links that died silently (a laptop went to sleep, Wi-Fi changed, a router dropped the connection).
+- When two links to the same person exist, the **newer one wins**, unless both were opened within 10 s of each other from opposite sides, in which case the link opened by the smaller identity id is kept. (Beta 1 kept the older link, which after a restart or sleep was usually the dead one, so everyone stayed "offline".)
+- Apps redial everyone who isn't connected every 10 s, 2 s after a link drops, and at once when their own addresses change. Each side remembers up to 10 addresses per contact, newest first.
+- Every link event is written to `logs/network.log` in the app's data folder (no message content).
+
+### 8.2 Invite codes
+
+`squeak-card-v2`: display name, identity, addresses, `issuedAt` and `expiresAt`, all signed. Apps refuse a code after `expiresAt` (default: 24 h after it was made) and show who should send a new one. Beta 1 codes (`squeak-card-v1`) are accepted for 24 h after they were made.
+
+### 8.3 Community governance
+
+A community is a chain of versions `squeak-community-v2`: id, name, description, version number, members (identity, name, role, status, who invited them, strikes), bans, channels, creation time, and the identity of the member who made and signed this version.
+
+Every app checks every new version against the one before it (`Governance.check`) and ignores it if any rule is broken:
+
+| Who signs | May |
+|---|---|
+| Owner | anything that keeps the rules below; hand over ownership (becomes admin) |
+| Admin | invite; edit name, description, channels; strike, remove or ban **members** |
+| Member | leave; update their own name and addresses |
+| Invited | accept (status becomes active) or decline (remove themselves) |
+
+Always: one active owner; versions go up by exactly one; nobody is added except as *invited*, and only the invited person can accept; banned people can't be members or be invited; new strikes and bans name the signer; reaching 3 strike points (Minor 1, Major 2, Severe 3) means the person is removed and banned in that same version; only the owner unbans or clears strikes.
+
+New members ask for the whole chain (`CommunityChainRequest` / `CommunityChain`, up to 200 versions per frame) and check it from version 1. Invited people only talk to whoever invited them until they accept, and get no sender keys or posts. When an active member leaves or is removed, everyone starts a new sender-key epoch. If two admins make the same version number at once, every app keeps the one with the smaller SHA-256 of its encoding, so all apps agree; the other change is dropped and its author is told to try again.
 
 The same file manifests are used for social `f` tags. An image attached to a public squeak is fetched in pieces from the author, hubs or anyone who already has it.
 

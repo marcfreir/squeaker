@@ -34,10 +34,12 @@ fun main(args: Array<String>) {
         }
     }
 
+    shot("00-home") { AppShell(DemoController(), null, Tab.HOME) }
     shot("01-create-vault") { SqueakerTheme { UnlockScreen(firstRun = true, error = null, busy = false) { _, _ -> } } }
     shot("02-chat-nudge") { AppShell(DemoController(), null, Tab.CHATS, initialChat = "jimmy", initialNudgeBanner = "Jimmy Supremo just sent you a Nudge!") }
     shot("03-file-transfer-chat") { AppShell(DemoController(), null, Tab.CHATS, initialChat = "john") }
     shot("04-communities") { AppShell(DemoController(), null, Tab.COMMUNITIES, initialCommunity = "c1") }
+    shot("04b-community-invitation") { AppShell(DemoController(), null, Tab.COMMUNITIES, initialCommunity = "c4") }
     shot("05-transfers") { AppShell(DemoController(), null, Tab.TRANSFERS) }
     shot("06-settings-database") { AppShell(DemoController(), null, Tab.SETTINGS) }
     shot("07-safety-number") { AppShell(DemoController(), null, Tab.CHATS, initialChat = "sophie", initialOverlay = Overlay.Safety("sophie")) }

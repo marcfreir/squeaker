@@ -2,6 +2,9 @@ package app.squeaker.ui.state
 
 import app.squeaker.core.NudgeResult
 import app.squeaker.core.model.DeliveryState
+import app.squeaker.core.model.Governance.Action
+import app.squeaker.core.model.MemberStatus
+import app.squeaker.core.model.StrikeLevel
 import app.squeaker.core.model.MessageKind
 import app.squeaker.core.model.Presence
 import app.squeaker.core.model.Role
@@ -32,7 +35,7 @@ class DemoController : AppController {
             ContactUi("sophie", "Sophie Bennett", Presence.AWAY, "brb, coffee ☕", "See you at 8!", at(11, 47), 0, false, false),
             ContactUi("liam", "Liam Foster", Presence.ONLINE, "Building a synth 🎹", "Sent you the patch files", at(9, 20), 1, true, false),
             ContactUi("mia", "Mia Chen", Presence.BE_RIGHT_BACK, "", "Thanks!! 💜", at(8, 2), 0, false, false),
-            ContactUi("noah", "Noah Reed", Presence.OFFLINE, "Off the grid until Monday", "ok 👍", at(7, 15), 0, true, false),
+            ContactUi("noah", "Noah Reed", Presence.OFFLINE, "Off the grid until Monday", "ok 👍", at(7, 15), 0, true, false, lastSeen = System.currentTimeMillis() - 3 * 3600_000L),
             ContactUi("grace", "Grace Miller", Presence.OFFLINE, "", "Did you get the invite?", at(6, 40), 0, false, false),
         ),
     )
@@ -81,18 +84,35 @@ class DemoController : AppController {
         )
     }
 
+    private val ownerOnMember = listOf(Action.MAKE_ADMIN, Action.TRANSFER_OWNERSHIP, Action.STRIKE, Action.REMOVE, Action.BAN)
+    private val ownerOnAdmin = listOf(Action.REMOVE_ADMIN, Action.TRANSFER_OWNERSHIP, Action.STRIKE, Action.REMOVE, Action.BAN)
+
     override val communities = MutableStateFlow(
         listOf(
             CommunityUi(
                 "c1", "Garage Band", "Rehearsals, setlists and recordings", listOf("general", "files", "gigs", "off-topic"),
                 listOf(
                     MemberUi(meId, "Eric Thompson", Role.OWNER, Presence.ONLINE),
-                    MemberUi("liam", "Liam Foster", Role.ADMIN, Presence.ONLINE),
-                    MemberUi("jimmy", "Jimmy Supremo", Role.MEMBER, Presence.ONLINE),
-                    MemberUi("sophie", "Sophie Bennett", Role.MEMBER, Presence.AWAY),
-                    MemberUi("noah", "Noah Reed", Role.MEMBER, Presence.OFFLINE),
+                    MemberUi("liam", "Liam Foster", Role.ADMIN, Presence.ONLINE, actions = ownerOnAdmin),
+                    MemberUi("jimmy", "Jimmy Supremo", Role.MEMBER, Presence.ONLINE, actions = ownerOnMember),
+                    MemberUi("sophie", "Sophie Bennett", Role.MEMBER, Presence.AWAY, actions = ownerOnMember),
+                    MemberUi(
+                        "noah", "Noah Reed", Role.MEMBER, Presence.OFFLINE, actions = ownerOnMember + Action.CLEAR_STRIKES,
+                        strikes = listOf(StrikeUi(StrikeLevel.MINOR, "Spamming #gigs with ads", "Liam Foster", at(9, 12))),
+                    ),
+                    MemberUi("grace", "Grace Miller", Role.MEMBER, Presence.OFFLINE, status = MemberStatus.INVITED,
+                        actions = listOf(Action.STRIKE, Action.REMOVE, Action.BAN)),
                 ),
                 isOwner = true, unread = 3,
+                banned = listOf(BannedUi("spam", "Promo Bot 3000", "3 strike points: posting scam links", "Liam Foster", at(8, 3))),
+            ),
+            CommunityUi(
+                "c4", "Retro Gamers", "LAN parties and speedruns", listOf("general", "files"),
+                listOf(
+                    MemberUi("mia", "Mia Chen", Role.OWNER, Presence.BE_RIGHT_BACK),
+                    MemberUi(meId, "Eric Thompson", Role.MEMBER, Presence.ONLINE, status = MemberStatus.INVITED),
+                ),
+                isOwner = false, myRole = null, invited = true, invitedBy = "Mia Chen", canInvite = false, canUnban = false,
             ),
             CommunityUi("c2", "Photo Club", "Weekly photo walks", listOf("general", "files"), emptyList(), false, 0),
             CommunityUi("c3", "Family", "", listOf("general", "files"), emptyList(), false, 12),
@@ -144,14 +164,40 @@ class DemoController : AppController {
     override fun setPresence(p: Presence) { me.update { it.copy(presence = p) } }
     override fun setPersonalMessage(text: String) { me.update { it.copy(personalMessage = text) } }
     override fun setDisplayName(name: String) { me.update { it.copy(name = name) } }
-    override fun myInviteCode() = "squeak:AAAADnZpb2xldC1jYXJkLXYxAAAADE1hcmluYSBMb3Blcw...demo"
+    private var demoInvite = InviteUi("squeak:AAAADnNxdWVhay1jYXJkLXYyAAAADUVyaWMgVGhvbXBzb24…demo", System.currentTimeMillis() + 23 * 3600_000L + 12 * 60_000L)
+    override fun myInvite(forceNew: Boolean): InviteUi {
+        if (forceNew) demoInvite = demoInvite.copy(expiresAt = System.currentTimeMillis() + 24 * 3600_000L)
+        return demoInvite
+    }
+    override val requests = MutableStateFlow(listOf(RequestUi("oliver2", "Oliver Brooks")))
+    override val avatars = MutableStateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
+    override fun deleteContact(contactId: String, deleteHistory: Boolean) {
+        contacts.update { l -> l.filterNot { it.id == contactId } }
+    }
+    override fun setMyAvatar(file: File?): String? = null
+    override fun connectionReport(): String = "Squeaker connection report (demo)\nMe: port 47800, listening: yes\n• Jimmy Supremo: connected"
+    override fun reconnect() { _events.tryEmit(UiEvent.Toast("Reconnecting…")) }
     override fun addContact(code: String): Result<String> = Result.failure(IllegalArgumentException("Demo mode"))
-    override fun acceptRequest(peerId: String) {}
-    override fun declineRequest(peerId: String) {}
+    override fun acceptRequest(peerId: String) { requests.update { l -> l.filterNot { it.id == peerId } } }
+    override fun declineRequest(peerId: String) { requests.update { l -> l.filterNot { it.id == peerId } } }
     override fun safetyNumber(contactId: String) = "05123 88412 97310 44021 61937 20548 77310 02945 51862 39017 64420 18853"
     override fun setVerified(contactId: String, verified: Boolean) {}
     override fun createCommunity(name: String, description: String) = "c1"
-    override fun invite(communityId: String, contactId: String) {}
+    override fun invite(communityId: String, contactId: String): String? = null
+    override fun acceptInvitation(communityId: String): String? {
+        communities.update { l -> l.map { if (it.id == communityId) it.copy(invited = false, myRole = Role.MEMBER,
+            members = it.members.map { m -> if (m.id == meId) m.copy(status = MemberStatus.ACTIVE) else m }) else it } }
+        return null
+    }
+    override fun declineInvitation(communityId: String): String? { communities.update { l -> l.filterNot { it.id == communityId } }; return null }
+    override fun leaveCommunity(communityId: String): String? = declineInvitation(communityId)
+    override fun setAdmin(communityId: String, memberId: String, admin: Boolean): String? = null
+    override fun transferOwnership(communityId: String, memberId: String): String? = null
+    override fun strike(communityId: String, memberId: String, level: StrikeLevel, reason: String, remove: Boolean): String? = null
+    override fun clearStrikes(communityId: String, memberId: String): String? = null
+    override fun removeMember(communityId: String, memberId: String): String? = null
+    override fun ban(communityId: String, memberId: String, reason: String): String? = null
+    override fun unban(communityId: String, bannedId: String): String? = null
     override fun postToCommunity(communityId: String, channel: String, text: String) = sendText(ch(communityId, channel), text)
     override fun shareToCommunity(communityId: String, channel: String, file: File) {}
     override fun communityFiles(communityId: String): StateFlow<List<FileUi>> = MutableStateFlow(

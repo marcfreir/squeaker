@@ -22,6 +22,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -53,15 +57,23 @@ fun initials(name: String): String =
     name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
 
 /** Round avatar with initials on a colorful gradient, plus an MSN-style presence ring. */
+/** Profile pictures by Squeaker id; [Avatar] shows one when there is one for its seed. Provided by AppShell. */
+val LocalAvatars = compositionLocalOf<Map<String, ImageBitmap>> { emptyMap() }
+
 @Composable
 fun Avatar(name: String, size: Dp = 40.dp, presence: Presence? = null, seed: String = name) {
     val colors = avatarGradients[seed.hashCode().absoluteValue % avatarGradients.size]
+    val picture = LocalAvatars.current[seed]
     Box(Modifier.size(size)) {
-        Box(
-            Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(colors)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(initials(name), color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.36f).sp)
+        if (picture != null) {
+            Image(picture, name, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
+        } else {
+            Box(
+                Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(colors)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(initials(name), color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.36f).sp)
+            }
         }
         if (presence != null) {
             val dot = (size.value * 0.30f).dp

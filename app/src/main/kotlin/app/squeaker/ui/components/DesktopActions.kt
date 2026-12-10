@@ -43,6 +43,16 @@ object DesktopActions {
         }.getOrDefault(false)
     }
 
+    /** Opens a web page in the default browser. */
+    fun browse(url: String): Boolean = runCatching {
+        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+            Desktop.getDesktop().browse(java.net.URI(url))
+        } else {
+            launch(listOf(if (isMac) "open" else if (isWindows) "explorer.exe" else "xdg-open", url))
+        }
+        true
+    }.getOrDefault(false)
+
     private fun launch(command: List<String>) {
         ProcessBuilder(command).redirectErrorStream(true).start()
     }

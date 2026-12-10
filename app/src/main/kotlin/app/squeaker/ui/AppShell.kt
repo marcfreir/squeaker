@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,11 +58,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.squeaker.core.model.TransferStatus
 import app.squeaker.ui.components.Avatar
+import app.squeaker.ui.components.LocalAvatars
 import app.squeaker.ui.components.Badge
 import app.squeaker.ui.nudge.Nudge
 import app.squeaker.ui.screens.ChatsScreen
 import app.squeaker.ui.screens.CommunitiesScreen
 import app.squeaker.ui.screens.GhostButton
+import app.squeaker.ui.screens.HomeScreen
 import app.squeaker.ui.screens.Logo
 import app.squeaker.ui.screens.PrimaryButton
 import app.squeaker.ui.screens.SettingsScreen
@@ -73,7 +76,7 @@ import app.squeaker.ui.theme.SqueakerTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-enum class Tab { CHATS, COMMUNITIES, TRANSFERS, SETTINGS }
+enum class Tab { HOME, CHATS, COMMUNITIES, TRANSFERS, SETTINGS }
 
 sealed interface Overlay {
     data object AddContact : Overlay
@@ -81,6 +84,7 @@ sealed interface Overlay {
     data object NewCommunity : Overlay
     data class Invite(val communityId: String) : Overlay
     data class Request(val peerId: String, val name: String) : Overlay
+    data class CommunityInvitation(val communityId: String, val name: String, val invitedBy: String) : Overlay
     data object Passphrase : Overlay
 }
 
@@ -89,7 +93,7 @@ sealed interface Overlay {
 fun AppShell(
     controller: AppController,
     window: java.awt.Window?,
-    initialTab: Tab = Tab.CHATS,
+    initialTab: Tab = Tab.HOME,
     initialChat: String? = null,
     initialCommunity: String? = null,
     initialChannel: String = "general",
@@ -97,9 +101,10 @@ fun AppShell(
     initialNudgeBanner: String? = null,
 ) {
     val settings by controller.settings.collectAsState()
+    val avatars by controller.avatars.collectAsState()
     val accent = runCatching { Accent.valueOf(settings.accent) }.getOrDefault(Accent.SQUEAKER)
 
-    SqueakerTheme(accent, settings.darkMode) {
+    SqueakerTheme(accent, settings.darkMode) { CompositionLocalProvider(LocalAvatars provides avatars) {
         val c = SqueakerTheme.colors
         val scope = rememberCoroutineScope()
         var tab by remember { mutableStateOf(initialTab) }
@@ -132,6 +137,10 @@ fun AppShell(
                     }
                     is UiEvent.Toast -> toast = e.text
                     is UiEvent.ContactRequest -> overlay = Overlay.Request(e.peerId, e.name)
+                    is UiEvent.CommunityInvite -> {
+                        if (overlay == null) overlay = Overlay.CommunityInvitation(e.communityId, e.name, e.invitedBy)
+                        else toast = "${e.invitedBy} invited you to ${e.name}. Open Groups to answer."
+                    }
                 }
             }
         }
@@ -143,6 +152,14 @@ fun AppShell(
                 NavRail(controller, tab) { tab = it }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     when (tab) {
+                        Tab.HOME -> HomeScreen(
+                            controller,
+                            onOpenChats = { tab = Tab.CHATS },
+                            onOpenCommunities = { tab = Tab.COMMUNITIES },
+                            onOpenTransfers = { tab = Tab.TRANSFERS },
+                            onAddContact = { overlay = Overlay.AddContact },
+                            onToast = { toast = it },
+                        )
                         Tab.CHATS -> ChatsScreen(
                             controller, chat, onSelect = { chat = it }, onAddContact = { overlay = Overlay.AddContact },
                             onShowSafety = { overlay = Overlay.Safety(it) }, onToast = { toast = it },
@@ -191,14 +208,26 @@ fun AppShell(
                             community = id; channel = "general"; tab = Tab.COMMUNITIES; overlay = null
                         }
                         is Overlay.Invite -> InviteDialog(controller, o.communityId) { overlay = null }
-                        is Overlay.Request -> RequestDialog(o.name, onAccept = { controller.acceptRequest(o.peerId); overlay = null },
-                            onDecline = { controller.declineRequest(o.peerId); overlay = null })
+                        is Overlay.CommunityInvitation -> CommunityInvitationDialog(
+                            o.name, o.invitedBy,
+                            onJoin = {
+                                val err = controller.acceptInvitation(o.communityId)
+                                overlay = null
+                                toast = err ?: "Welcome to ${o.name}!"
+                                if (err == null) { community = o.communityId; channel = "general"; tab = Tab.COMMUNITIES }
+                            },
+                            onDecline = { toast = controller.declineInvitation(o.communityId) ?: "Invitation declined"; overlay = null },
+                            onLater = { community = o.communityId; tab = Tab.COMMUNITIES; overlay = null },
+                        )
+                        is Overlay.Request -> RequestDialog(o.name, onAccept = { controller.acceptRequest(o.peerId); overlay = null; chat = o.peerId; tab = Tab.CHATS },
+                            onDecline = { controller.declineRequest(o.peerId); overlay = null },
+                            onLater = { overlay = null })
                         Overlay.Passphrase -> PassphraseDialog { p -> controller.changePassphrase(p); overlay = null; toast = "Passphrase changed. Database re-encrypted." }
                     }
                 }
             }
         }
-    }
+    } }
 }
 
 @Composable
@@ -212,10 +241,14 @@ private fun NavRail(controller: AppController, tab: Tab, onTab: (Tab) -> Unit) {
         Modifier.width(78.dp).fillMaxHeight().background(c.railBrush).padding(vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Logo(42)
-        Spacer(Modifier.height(28.dp))
+        Box(
+            Modifier.clip(RoundedCornerShape(14.dp))
+                .background(if (tab == Tab.HOME) Color.White.copy(alpha = 0.18f) else Color.Transparent)
+                .clickable { onTab(Tab.HOME) }.padding(4.dp),
+        ) { Logo(42) }
+        Spacer(Modifier.height(24.dp))
         RailItem(Icons.Rounded.Forum, "Chats", tab == Tab.CHATS, contacts.sumOf { it.unread }) { onTab(Tab.CHATS) }
-        RailItem(Icons.Rounded.Groups, "Groups", tab == Tab.COMMUNITIES, communities.sumOf { it.unread }) { onTab(Tab.COMMUNITIES) }
+        RailItem(Icons.Rounded.Groups, "Groups", tab == Tab.COMMUNITIES, communities.sumOf { it.unread } + communities.count { it.invited }) { onTab(Tab.COMMUNITIES) }
         RailItem(Icons.Rounded.SwapVert, "Files", tab == Tab.TRANSFERS, transfers.count { it.status == TransferStatus.ACTIVE }) { onTab(Tab.TRANSFERS) }
         Spacer(Modifier.weight(1f))
         RailItem(Icons.Rounded.Settings, "Settings", tab == Tab.SETTINGS, 0) { onTab(Tab.SETTINGS) }
@@ -291,12 +324,12 @@ private fun AddContactDialog(controller: AppController, onDone: (String) -> Unit
     val c = SqueakerTheme.colors
     var code by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    DialogTitle("Add a contact", "There's no directory or server. Swap invite codes with your friend (in person, by QR, or any channel you trust).")
+    var note by remember { mutableStateOf<String?>(null) }
+    DialogTitle("Add a contact", "There's no directory or server. Swap invite codes with your friend (in person, by QR, or any channel you trust). Codes work for 24 hours.")
     Text("Your invite code", color = c.text, style = MaterialTheme.typography.labelMedium)
     Spacer(Modifier.height(6.dp))
-    val mine = remember { controller.myInviteCode() }
-    Text(mine, color = c.textMuted, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 2,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surfaceAlt).padding(12.dp))
+    app.squeaker.ui.components.InviteCodeBox(controller, onToast = { note = it })
+    note?.let { Spacer(Modifier.height(4.dp)); Text(it, color = c.accent.c600, style = MaterialTheme.typography.labelSmall) }
     Spacer(Modifier.height(16.dp))
     Text("Their invite code", color = c.text, style = MaterialTheme.typography.labelMedium)
     Spacer(Modifier.height(6.dp))
@@ -305,7 +338,8 @@ private fun AddContactDialog(controller: AppController, onDone: (String) -> Unit
     Spacer(Modifier.height(18.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         GhostButton("Copy my code", Modifier.weight(1f)) {
-            java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(mine), null)
+            app.squeaker.ui.components.DesktopActions.copy(controller.myInvite().code)
+            note = "Copied"
         }
         PrimaryButton("Add contact", Modifier.weight(1f)) {
             controller.addContact(code).fold({ onDone("$it added. Connecting…") }, { error = it.message ?: "Invalid code" })
@@ -353,26 +387,54 @@ private fun InviteDialog(controller: AppController, communityId: String, onClose
     val contacts by controller.contacts.collectAsState()
     val community = controller.communities.value.firstOrNull { it.id == communityId }
     val candidates = contacts.filter { ct -> community?.members?.none { it.id == ct.id } ?: true }
-    DialogTitle("Invite to ${community?.name ?: "community"}", "They'll receive the community and everyone's sender keys the next time you're both online.")
+    var error by remember { mutableStateOf<String?>(null) }
+    DialogTitle(
+        "Invite to ${community?.name ?: "community"}",
+        "They get an invitation to accept or decline the next time you're both online. Nothing in the community is shared with them until they accept.",
+    )
     candidates.forEach { ct ->
+        val banned = community?.banned?.any { it.id == ct.id } == true
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(ct.name, 34.dp, ct.presence, seed = ct.id)
             Spacer(Modifier.width(10.dp))
-            Text(ct.name, color = c.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            GhostButton("Invite") { controller.invite(communityId, ct.id) }
+            Text(ct.name, color = if (banned) c.textMuted else c.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            if (banned) Text("Banned", color = Color(0xFFDC2626), style = MaterialTheme.typography.labelMedium)
+            else GhostButton("Invite") { error = controller.invite(communityId, ct.id) }
         }
     }
+    error?.let { Spacer(Modifier.height(6.dp)); Text(it, color = Color(0xFFDC2626), style = MaterialTheme.typography.bodySmall) }
     if (candidates.isEmpty()) Text("All your contacts are already members.", color = c.textMuted, style = MaterialTheme.typography.bodySmall)
     Spacer(Modifier.height(14.dp))
     PrimaryButton("Done", Modifier.fillMaxWidth(), onClick = onClose)
 }
 
 @Composable
-private fun RequestDialog(name: String, onAccept: () -> Unit, onDecline: () -> Unit) {
+private fun CommunityInvitationDialog(name: String, invitedBy: String, onJoin: () -> Unit, onDecline: () -> Unit, onLater: () -> Unit) {
+    val c = SqueakerTheme.colors
+    DialogTitle("$invitedBy invited you to $name", "Join to read and post in its channels. If you decline, nothing is shared with the community.")
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        GhostButton("Decline", Modifier.weight(1f), onClick = onDecline)
+        PrimaryButton("Join", Modifier.weight(1f), onClick = onJoin)
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        Text("Take a look first", color = c.accent.c600, style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onLater).padding(6.dp))
+    }
+}
+
+@Composable
+private fun RequestDialog(name: String, onAccept: () -> Unit, onDecline: () -> Unit, onLater: () -> Unit) {
+    val c = SqueakerTheme.colors
     DialogTitle("$name wants to add you", "Accept only if you know who this is. You can verify their safety number afterwards.")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         GhostButton("Decline", Modifier.weight(1f), onClick = onDecline)
         PrimaryButton("Accept", Modifier.weight(1f), onClick = onAccept)
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        Text("Decide later (it stays at the top of your contacts)", color = c.accent.c600, style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onLater).padding(6.dp))
     }
 }
 

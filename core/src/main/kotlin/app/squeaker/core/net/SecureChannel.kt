@@ -78,6 +78,7 @@ class SecureChannel private constructor(
         private val MAGIC = "SQK1".toByteArray()
         private val AAD = "squeak-frame-v1".toByteArray()
         private const val HANDSHAKE_TIMEOUT_MS = 10_000
+        const val READ_TIMEOUT_MS = 75_000
 
         private fun DataOutputStream.writeBlob(b: ByteArray) { writeInt(b.size); write(b); flush() }
 
@@ -128,7 +129,7 @@ class SecureChannel private constructor(
             val shared = Crypto.dh(eph.private, Crypto.dhPublic(ephR))
             val okm = Crypto.hkdf(shared, th2, "squeak-channel-v1", 64)
             shared.fill(0)
-            socket.soTimeout = 0
+            socket.soTimeout = READ_TIMEOUT_MS // peers ping every 15 s; silence this long means the link is dead
             return SecureChannel(socket, input, output, okm.copyOfRange(0, 32), okm.copyOfRange(32, 64), responder)
         }
 
@@ -160,7 +161,7 @@ class SecureChannel private constructor(
             val shared = Crypto.dh(eph.private, Crypto.dhPublic(ephI))
             val okm = Crypto.hkdf(shared, th2, "squeak-channel-v1", 64)
             shared.fill(0)
-            socket.soTimeout = 0
+            socket.soTimeout = READ_TIMEOUT_MS // peers ping every 15 s; silence this long means the link is dead
             // Keys are swapped relative to the initiator.
             return SecureChannel(socket, input, output, okm.copyOfRange(32, 64), okm.copyOfRange(0, 32), initiator)
         }
