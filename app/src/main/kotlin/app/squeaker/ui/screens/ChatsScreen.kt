@@ -1,5 +1,7 @@
 package app.squeaker.ui.screens
 
+import androidx.compose.foundation.ContextMenuArea
+import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,14 +28,19 @@ import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PersonRemove
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -64,6 +71,7 @@ import app.squeaker.ui.components.onEnter
 import app.squeaker.ui.state.AppController
 import app.squeaker.ui.state.ContactUi
 import app.squeaker.ui.state.MeUi
+import app.squeaker.ui.state.RequestUi
 import app.squeaker.ui.theme.SqueakerTheme
 import kotlinx.coroutines.delay
 
@@ -78,15 +86,47 @@ fun ChatsScreen(
 ) {
     val contacts by controller.contacts.collectAsState()
     val me by controller.me.collectAsState()
+    var deleting by remember { mutableStateOf<ContactUi?>(null) }
     Row(Modifier.fillMaxSize()) {
-        ContactListPane(me, contacts, selectedId, controller, onSelect, onAddContact)
+        ContactListPane(me, contacts, selectedId, controller, onSelect, onAddContact, onDelete = { deleting = it }, onToast = onToast)
         val selected = contacts.firstOrNull { it.id == selectedId }
         if (selected != null) {
-            ConversationPane(controller, selected, onShowSafety, onToast)
+            ConversationPane(controller, selected, onShowSafety, onToast, onDelete = { deleting = it })
         } else {
             EmptyChat()
         }
     }
+    deleting?.let { ct ->
+        DeleteContactDialog(ct, onCancel = { deleting = null }) { withHistory ->
+            controller.deleteContact(ct.id, withHistory)
+            deleting = null
+            onToast("${ct.name} was deleted from your contacts")
+        }
+    }
+}
+
+@Composable
+private fun DeleteContactDialog(contact: ContactUi, onCancel: () -> Unit, onDelete: (Boolean) -> Unit) {
+    var withHistory by remember(contact.id) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Delete ${contact.name}?") },
+        text = {
+            Column {
+                Text(
+                    "They're removed from your contacts on this computer. They aren't told. " +
+                        "If they still have you and connect again, they'll show up as a contact request, which you can decline.",
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.clickable { withHistory = !withHistory }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(withHistory, onCheckedChange = { withHistory = it })
+                    Text("Also delete our chat history", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onDelete(withHistory) }) { Text("Delete contact", color = Color(0xFFDC2626)) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -97,8 +137,11 @@ private fun ContactListPane(
     controller: AppController,
     onSelect: (String) -> Unit,
     onAddContact: () -> Unit,
+    onDelete: (ContactUi) -> Unit,
+    onToast: (String) -> Unit,
 ) {
     val c = SqueakerTheme.colors
+    val requests by controller.requests.collectAsState()
     var query by remember { mutableStateOf("") }
     val filtered = contacts.filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
     val online = filtered.filter { it.presence != Presence.OFFLINE }
@@ -122,10 +165,20 @@ private fun ContactListPane(
             SoftIconButton(Icons.Rounded.PersonAdd, "Add contact", background = c.tint, tint = c.accent.c600, onClick = onAddContact)
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
+            if (requests.isNotEmpty()) {
+                item { GroupHeader("Wants to add you", requests.size) }
+                items(requests, key = { "req-" + it.id }) { r ->
+                    RequestRow(r, onAccept = {
+                        controller.acceptRequest(r.id)
+                        onSelect(r.id)
+                        onToast("${r.name} added. Connecting…")
+                    }, onDecline = { controller.declineRequest(r.id) })
+                }
+            }
             item { GroupHeader("Online", online.size) }
-            items(online, key = { it.id }) { ContactRow(it, it.id == selectedId) { onSelect(it.id) } }
+            items(online, key = { it.id }) { ct -> ContactRowWithMenu(ct, ct.id == selectedId, { onSelect(ct.id) }, { onDelete(ct) }) }
             item { GroupHeader("Offline", offline.size) }
-            items(offline, key = { it.id }) { ContactRow(it, it.id == selectedId) { onSelect(it.id) } }
+            items(offline, key = { it.id }) { ct -> ContactRowWithMenu(ct, ct.id == selectedId, { onSelect(ct.id) }, { onDelete(ct) }) }
         }
     }
 }
@@ -189,6 +242,48 @@ private fun MyProfileHeader(me: MeUi, controller: AppController) {
 }
 
 @Composable
+private fun ContactRowWithMenu(contact: ContactUi, selected: Boolean, onClick: () -> Unit, onDelete: () -> Unit) {
+    ContextMenuArea(items = {
+        listOf(
+            ContextMenuItem("Open chat", onClick),
+            ContextMenuItem("Delete contact…", onDelete),
+        )
+    }) {
+        ContactRow(contact, selected, onClick)
+    }
+}
+
+@Composable
+private fun RequestRow(r: RequestUi, onAccept: () -> Unit, onDecline: () -> Unit) {
+    val c = SqueakerTheme.colors
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp))
+            .background(c.tint).padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Avatar(r.name, 40.dp, seed = r.id)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(r.name, color = c.text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("wants to be your contact", color = c.textMuted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (r.sameNameAs != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "You already have a ${r.sameNameAs}. If they reinstalled Squeaker, this is their new profile: accept it and delete the old contact.",
+                color = c.accent.c700, style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GhostButton("Decline", Modifier.weight(1f), onClick = onDecline)
+            PrimaryButton("Accept", Modifier.weight(1f), onClick = onAccept)
+        }
+    }
+}
+
+@Composable
 private fun GroupHeader(label: String, count: Int) {
     SectionLabel("$label ($count)", Modifier.padding(start = 20.dp, top = 14.dp, bottom = 6.dp))
 }
@@ -236,7 +331,7 @@ private fun ContactRow(contact: ContactUi, selected: Boolean, onClick: () -> Uni
 }
 
 @Composable
-private fun ConversationPane(controller: AppController, contact: ContactUi, onShowSafety: (String) -> Unit, onToast: (String) -> Unit) {
+private fun ConversationPane(controller: AppController, contact: ContactUi, onShowSafety: (String) -> Unit, onToast: (String) -> Unit, onDelete: (ContactUi) -> Unit) {
     val c = SqueakerTheme.colors
     val messages by controller.messages(contact.id).collectAsState()
     val typingFlow = remember(contact.id) { controller.typing(contact.id) }
@@ -259,6 +354,10 @@ private fun ConversationPane(controller: AppController, contact: ContactUi, onSh
                     Text(contact.name, color = c.text, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.width(8.dp))
                     Text("(${contact.presence.label})", color = c.textMuted, style = MaterialTheme.typography.bodyMedium)
+                    if (contact.presence == Presence.OFFLINE && contact.lastSeen > 0) {
+                        Spacer(Modifier.width(6.dp))
+                        Text("· last seen ${app.squeaker.ui.components.formatAgo(contact.lastSeen)}", color = c.textMuted, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
                 if (contact.personalMessage.isNotBlank()) {
                     Text(contact.personalMessage, color = c.textMuted, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic, maxLines = 1)
@@ -270,10 +369,28 @@ private fun ConversationPane(controller: AppController, contact: ContactUi, onSh
                 Pill("Not verified", Icons.Rounded.Shield, Color(0xFFFEF3C7), Color(0xFF92400E), Modifier.clickable { onShowSafety(contact.id) })
             }
             Spacer(Modifier.width(8.dp))
+            if (contact.presence == Presence.OFFLINE) {
+                Pill("Reconnect", Icons.Rounded.Refresh, c.tint, c.accent.c700, Modifier.clickable {
+                    controller.reconnect()
+                    onToast("Looking for ${contact.name.substringBefore(' ')}…")
+                })
+                Spacer(Modifier.width(8.dp))
+            }
             Pill("E2E encrypted", Icons.Rounded.Lock, c.surfaceAlt, c.textMuted)
             Spacer(Modifier.width(8.dp))
             SoftIconButton(Icons.Rounded.FolderShared, "Shared files") { onToast("Files you exchanged with ${contact.name} are under Transfers") }
-            SoftIconButton(Icons.Rounded.MoreHoriz, "Safety number") { onShowSafety(contact.id) }
+            Box {
+                var more by remember(contact.id) { mutableStateOf(false) }
+                SoftIconButton(Icons.Rounded.MoreHoriz, "More") { more = true }
+                DropdownMenu(more, onDismissRequest = { more = false }) {
+                    DropdownMenuItem(text = { Text("Safety number") }, leadingIcon = { Icon(Icons.Rounded.Shield, null) },
+                        onClick = { more = false; onShowSafety(contact.id) })
+                    DropdownMenuItem(text = { Text("Reconnect") }, leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
+                        onClick = { more = false; controller.reconnect(); onToast("Looking for ${contact.name.substringBefore(' ')}…") })
+                    DropdownMenuItem(text = { Text("Delete contact…", color = Color(0xFFDC2626)) }, leadingIcon = { Icon(Icons.Rounded.PersonRemove, null) },
+                        onClick = { more = false; onDelete(contact) })
+                }
+            }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
         MessageActionsHost(controller, contact.id, onToast) { onAction ->
@@ -293,7 +410,10 @@ private fun ConversationPane(controller: AppController, contact: ContactUi, onSh
                 when (controller.sendNudge(contact.id)) {
                     NudgeResult.SENT -> cooldown = true
                     NudgeResult.TOO_SOON -> onToast("You cannot send a Nudge so often. Please wait a moment.")
-                    NudgeResult.OFFLINE -> onToast("${contact.name} is offline, so the Nudge can't be delivered.")
+                    NudgeResult.OFFLINE -> {
+                        controller.reconnect()
+                        onToast("${contact.name.substringBefore(' ')} isn't connected, so the Nudge can't be delivered. Trying to reconnect… If it keeps failing, ask them for a new invite code.")
+                    }
                 }
             },
             onAttach = { controller.sendFile(contact.id, it) },

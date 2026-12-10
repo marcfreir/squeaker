@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.VpnKey
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
@@ -73,23 +74,14 @@ fun SettingsScreen(controller: AppController, onChangePassphrase: () -> Unit, on
 
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                SettingsCard("Your profile picture", Icons.Rounded.AccountCircle) {
+                    ProfilePicturePicker(me.name, me.id, controller, onToast)
+                }
                 SettingsCard("Your identity", Icons.Rounded.VpnKey) {
-                    Text("Share your invite code with friends so they can add you. It holds your public keys and addresses, signed by you.",
+                    Text("Share your invite code with friends so they can add you. It holds your public keys and current addresses, signed by you, and works for 24 hours.",
                         color = c.textMuted, style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(10.dp))
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surfaceAlt).padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val code = remember { controller.myInviteCode() }
-                        Text(code, color = c.text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(8.dp))
-                        Icon(Icons.Rounded.ContentCopy, "Copy", tint = c.accent.c600, modifier = Modifier.size(18.dp).clickable {
-                            Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(code), null)
-                            onToast("Invite code copied")
-                        })
-                    }
+                    app.squeaker.ui.components.InviteCodeBox(controller, onToast, compact = true)
                     Spacer(Modifier.height(10.dp))
                     KeyValue("Squeak ID", me.squeakId.ifEmpty { me.id })
                     KeyValue("Keys", "X25519 + Ed25519 (generated on this device)")
@@ -106,8 +98,26 @@ fun SettingsScreen(controller: AppController, onChangePassphrase: () -> Unit, on
                     }
                     KeyValue("Listening port", "TCP ${s.port}")
                     KeyValue("Reachable at", s.endpoints.joinToString("  ·  ").ifEmpty { "—" })
-                    Text("To chat across the internet, forward this port on your router, or use a VPN like WireGuard or Tailscale between friends.",
+                    Text("To chat across the internet, forward this port on your router, or use a VPN like WireGuard or Tailscale between friends. " +
+                        "Tailscale gives each computer an address that never changes, so contacts find each other even after Wi-Fi changes or a restart.",
                         color = c.textMuted, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(10.dp))
+                    Toggle(
+                        "Keep running when the window is closed",
+                        "Squeaker stays in the tray (near the clock), so messages and files waiting for friends still go out when they come online",
+                        s.keepRunning,
+                    ) { controller.updateSetting("keep_running", it) }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GhostButton("Reconnect now", Modifier.weight(1f)) {
+                            controller.reconnect()
+                            onToast("Reconnecting…")
+                        }
+                        GhostButton("Copy connection report", Modifier.weight(1f)) {
+                            app.squeaker.ui.components.DesktopActions.copy(controller.connectionReport())
+                            onToast("Report copied. Paste it in a message to whoever helps you (it has names, addresses and versions, no messages).")
+                        }
+                    }
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -170,6 +180,12 @@ fun SettingsScreen(controller: AppController, onChangePassphrase: () -> Unit, on
                 }
             }
         }
+        Spacer(Modifier.height(24.dp))
+        Text(
+            "Squeaker ${appVersion()} · beta · free software under the AGPL-3.0",
+            color = c.textMuted, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }
 
@@ -253,6 +269,35 @@ private fun NudgeSoundPicker(name: String?, path: String?, enabled: Boolean, con
         if (name != null) {
             Spacer(Modifier.width(6.dp))
             GhostButton("Classic") { controller.setNudgeSound(null); onToast("Back to the classic buzz") }
+        }
+    }
+}
+
+/** Installed builds get their version from jpackage; runs from Gradle say so. */
+fun appVersion(): String = System.getProperty("jpackage.app-version") ?: "development build"
+
+@Composable
+private fun ProfilePicturePicker(name: String, id: String, controller: AppController, onToast: (String) -> Unit) {
+    val c = SqueakerTheme.colors
+    val avatars by controller.avatars.collectAsState()
+    val has = avatars.containsKey(id)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        app.squeaker.ui.components.Avatar(name, 72.dp, seed = id)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Contacts see it next to your name. It's sent only to your contacts and community members.",
+                color = c.textMuted, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton(if (has) "Change picture" else "Choose a picture") {
+                    val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Choose a profile picture", java.awt.FileDialog.LOAD)
+                    dialog.setFilenameFilter { _, n -> n.substringAfterLast('.').lowercase() in app.squeaker.core.media.AvatarImage.EXTENSIONS }
+                    dialog.isVisible = true
+                    val file = dialog.file?.let { java.io.File(dialog.directory, it) } ?: return@PrimaryButton
+                    onToast(controller.setMyAvatar(file) ?: "Profile picture updated")
+                }
+                if (has) GhostButton("Remove") { onToast(controller.setMyAvatar(null) ?: "Profile picture removed") }
+            }
         }
     }
 }

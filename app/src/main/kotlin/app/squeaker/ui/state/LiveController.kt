@@ -4,7 +4,13 @@ import app.squeaker.core.MessengerService
 import app.squeaker.core.NudgeResult
 import app.squeaker.core.ServiceEvent
 import app.squeaker.core.model.ChatMessage
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import app.squeaker.core.model.FileRecord
+import app.squeaker.core.model.Governance
+import app.squeaker.core.model.MemberStatus
+import app.squeaker.core.model.Role
+import app.squeaker.core.model.StrikeLevel
 import app.squeaker.core.model.Presence
 import app.squeaker.core.net.TransferProgress
 import app.squeaker.ui.nudge.Nudge
@@ -50,21 +56,35 @@ class LiveController(private val svc: MessengerService, private val dataDir: Fil
                 id = c.id, name = c.shownName, presence = st?.presence ?: Presence.OFFLINE,
                 personalMessage = st?.personalMessage ?: "", lastMessage = last?.let { preview(it) } ?: "",
                 lastTime = last?.timestamp ?: 0, unread = svc.unreadCount(c.id), verified = c.verified, typing = st?.typing == true,
+                lastSeen = st?.lastSeen ?: 0,
             )
         }.sortedByDescending { it.lastTime }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    override val communities: StateFlow<List<CommunityUi>> = combine(svc.communities, svc.status) { list, status ->
+    override val communities: StateFlow<List<CommunityUi>> = combine(svc.communities, svc.status, tick) { list, status, _ ->
         list.map { c ->
+            val mine = c.member(svc.myId)
+            fun name(id: String) = if (id == svc.myId) "You" else svc.nameOf(id)
             CommunityUi(
                 id = c.id, name = c.name, description = c.description, channels = c.channels,
-                members = c.members.map { m ->
-                    MemberUi(m.id, if (m.id == svc.myId) svc.me.value.displayName else svc.nameOf(m.id), m.role,
-                        if (m.id == svc.myId) svc.me.value.presence else status[m.id]?.presence ?: Presence.OFFLINE)
+                members = c.members.sortedBy { (if (it.isActive) 0 else 10) + it.role.ordinal }.map { m ->
+                    MemberUi(
+                        m.id, if (m.id == svc.myId) svc.me.value.displayName else svc.nameOf(m.id), m.role,
+                        if (m.id == svc.myId) svc.me.value.presence else status[m.id]?.presence ?: Presence.OFFLINE,
+                        status = m.status,
+                        strikes = m.strikes.map { StrikeUi(it.level, it.reason, name(it.by), it.at) },
+                        actions = Governance.actionsFor(c, svc.myId, m.id),
+                    )
                 },
-                isOwner = c.owner.id == svc.myId,
+                isOwner = mine?.role == Role.OWNER,
+                myRole = mine?.takeIf { it.isActive }?.role,
+                invited = mine?.status == MemberStatus.INVITED,
+                invitedBy = mine?.invitedBy?.let { svc.nameOf(it) } ?: "",
+                banned = c.banned.map { BannedUi(it.id, it.displayName, it.reason, name(it.by), it.at) },
+                canInvite = Governance.canInvite(c, svc.myId),
+                canUnban = Governance.canUnban(c, svc.myId),
             )
-        }
+        }.sortedByDescending { it.invited }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     override val transfers: StateFlow<List<FileUi>> = svc.transfers
@@ -76,6 +96,7 @@ class LiveController(private val svc: MessengerService, private val dataDir: Fil
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     init {
+        svc.clientName = "Squeaker ${app.squeaker.ui.screens.appVersion()}"
         scope.launch {
             svc.events.collect { e ->
                 when (e) {
@@ -84,6 +105,8 @@ class LiveController(private val svc: MessengerService, private val dataDir: Fil
                     is ServiceEvent.NudgeSent -> _events.emit(UiEvent.Nudge(e.contactId, svc.me.value.displayName, incoming = false))
                     is ServiceEvent.ContactRequest -> _events.emit(UiEvent.ContactRequest(e.peerId, e.displayName))
                     is ServiceEvent.Notice -> _events.emit(UiEvent.Toast(e.text))
+                    is ServiceEvent.CommunityInvite -> _events.emit(UiEvent.CommunityInvite(e.communityId, e.name, e.invitedBy))
+                    is ServiceEvent.ContactRemoved -> { reload(e.contactId); tick.update { it + 1 } }
                 }
             }
         }
@@ -183,7 +206,34 @@ class LiveController(private val svc: MessengerService, private val dataDir: Fil
     override fun setPersonalMessage(text: String) = svc.setPersonalMessage(text)
     override fun setDisplayName(name: String) = svc.setDisplayName(name)
 
-    override fun myInviteCode(): String = svc.myCard().toText()
+    override fun myInvite(forceNew: Boolean): InviteUi = svc.currentInvite(forceNew).let { InviteUi(it.toText(), it.expiresAt) }
+
+    override fun reconnect() = svc.reconnectNow()
+
+    override val requests: StateFlow<List<RequestUi>> = combine(svc.contactRequests, svc.contacts) { reqs, contacts ->
+        reqs.map { r ->
+            RequestUi(r.id, r.displayName, contacts.firstOrNull { it.displayName.equals(r.displayName, ignoreCase = true) }?.shownName)
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Decoded once per picture and kept until it changes. */
+    private val avatarCache = HashMap<String, Pair<ByteArray, ImageBitmap>>()
+    override val avatars: StateFlow<Map<String, ImageBitmap>> = svc.avatars.map { raw ->
+        synchronized(avatarCache) {
+            avatarCache.keys.retainAll(raw.keys)
+            raw.mapNotNull { (id, bytes) ->
+                val cached = avatarCache[id]?.takeIf { it.first === bytes || it.first.contentEquals(bytes) }?.second
+                val bitmap = cached ?: runCatching { org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
+                bitmap?.let { avatarCache[id] = bytes to it; id to it }
+            }.toMap()
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
+    override fun deleteContact(contactId: String, deleteHistory: Boolean) = svc.removeContact(contactId, deleteHistory)
+
+    override fun setMyAvatar(file: File?): String? = runCatching { svc.setMyAvatar(file) }.exceptionOrNull()?.let { it.message ?: "Couldn't use that picture" }
+
+    override fun connectionReport(): String = svc.connectionReport()
 
     override fun addContact(code: String): Result<String> = runCatching { svc.addContact(code).shownName }
 
@@ -194,7 +244,21 @@ class LiveController(private val svc: MessengerService, private val dataDir: Fil
     override fun setVerified(contactId: String, verified: Boolean) = svc.markVerified(contactId, verified)
 
     override fun createCommunity(name: String, description: String): String = svc.createCommunity(name, description).id
-    override fun invite(communityId: String, contactId: String) = svc.inviteToCommunity(communityId, contactId)
+    /** Runs a community change and turns a refusal into a message for the user. */
+    private fun govern(block: () -> Unit): String? = runCatching { block() }.exceptionOrNull()?.let { it.message ?: "That didn't work" }
+
+    override fun invite(communityId: String, contactId: String) = govern { svc.inviteToCommunity(communityId, contactId) }
+    override fun acceptInvitation(communityId: String) = govern { svc.acceptInvitation(communityId) }
+    override fun declineInvitation(communityId: String) = govern { svc.declineInvitation(communityId) }
+    override fun leaveCommunity(communityId: String) = govern { svc.leaveCommunity(communityId) }
+    override fun setAdmin(communityId: String, memberId: String, admin: Boolean) = govern { svc.setAdmin(communityId, memberId, admin) }
+    override fun transferOwnership(communityId: String, memberId: String) = govern { svc.transferOwnership(communityId, memberId) }
+    override fun strike(communityId: String, memberId: String, level: StrikeLevel, reason: String, remove: Boolean) =
+        govern { svc.strike(communityId, memberId, level, reason, remove) }
+    override fun clearStrikes(communityId: String, memberId: String) = govern { svc.clearStrikes(communityId, memberId) }
+    override fun removeMember(communityId: String, memberId: String) = govern { svc.removeFromCommunity(communityId, memberId) }
+    override fun ban(communityId: String, memberId: String, reason: String) = govern { svc.ban(communityId, memberId, reason) }
+    override fun unban(communityId: String, bannedId: String) = govern { svc.unban(communityId, bannedId) }
     override fun postToCommunity(communityId: String, channel: String, text: String) { svc.postToCommunity(communityId, channel, Emoticons.apply(text)) }
     override fun shareToCommunity(communityId: String, channel: String, file: File) { scope.launch { svc.postToCommunity(communityId, channel, "", file) } }
 
@@ -208,10 +272,11 @@ class LiveController(private val svc: MessengerService, private val dataDir: Fil
         nudgeSoundFile = svc.store.setting("nudge_sound_file")?.takeIf { it.isNotEmpty() && File(it).isFile },
         nudgeSoundName = svc.store.setting("nudge_sound_name")?.takeIf { it.isNotEmpty() },
         lanDiscovery = svc.setting("lan_discovery", false),
+        keepRunning = svc.setting("keep_running", true),
         darkMode = svc.setting("dark_mode", false),
         accent = svc.store.setting("accent") ?: "SQUEAKER",
         port = svc.node.port,
-        endpoints = svc.myCard().endpoints,
+        endpoints = svc.myEndpoints(),
     )
 
     override fun updateSetting(key: String, value: Boolean) {

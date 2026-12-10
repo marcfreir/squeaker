@@ -111,11 +111,17 @@ class ContactCard(
     val identity: PublicIdentity,
     val endpoints: List<String>,
     val issuedAt: Long,
+    /** After this moment the code is refused, because the addresses inside it are probably out of date. */
+    val expiresAt: Long,
     val signature: ByteArray,
+    private val version: Int = 2,
 ) {
-    private fun body(): ByteArray = bodyOf(displayName, identity, endpoints, issuedAt)
+    private fun body(): ByteArray =
+        if (version == 1) bodyV1(displayName, identity, endpoints, issuedAt) else bodyOf(displayName, identity, endpoints, issuedAt, expiresAt)
 
     fun isValid(): Boolean = identity.verify(body(), signature)
+
+    fun isExpired(now: Long = System.currentTimeMillis()) = now > expiresAt
 
     fun toBytes(): ByteArray = encodeBytes { raw(body()); bytes(signature) }
 
@@ -124,29 +130,59 @@ class ContactCard(
     companion object {
         const val PREFIX = "squeak:"
 
-        private fun bodyOf(name: String, id: PublicIdentity, endpoints: List<String>, issuedAt: Long) = encodeBytes {
+        /** How long a new invite code works. Long enough to send it, short enough that its addresses are fresh. */
+        const val DEFAULT_TTL_MS = 24 * 60 * 60 * 1000L
+
+        private fun bodyOf(name: String, id: PublicIdentity, endpoints: List<String>, issuedAt: Long, expiresAt: Long) = encodeBytes {
+            string("squeak-card-v2"); string(name); id.write(this); strings(endpoints); long(issuedAt); long(expiresAt)
+        }
+
+        private fun bodyV1(name: String, id: PublicIdentity, endpoints: List<String>, issuedAt: Long) = encodeBytes {
             string("squeak-card-v1"); string(name); id.write(this); strings(endpoints); long(issuedAt)
         }
 
-        fun create(me: Identity, endpoints: List<String>): ContactCard {
-            val now = System.currentTimeMillis()
-            val sig = me.sign(bodyOf(me.displayName, me.public, endpoints, now))
-            return ContactCard(me.displayName, me.public, endpoints, now, sig)
+        fun create(me: Identity, endpoints: List<String>, ttlMs: Long = DEFAULT_TTL_MS, now: Long = System.currentTimeMillis()): ContactCard {
+            val expires = now + ttlMs
+            val sig = me.sign(bodyOf(me.displayName, me.public, endpoints, now, expires))
+            return ContactCard(me.displayName, me.public, endpoints, now, expires, sig)
         }
 
+        /** Parses and verifies the signature. Does NOT check expiry: see [parse] for invite codes people paste. */
         fun fromBytes(bytes: ByteArray): ContactCard {
             val r = BinReader(bytes)
-            require(r.string() == "squeak-card-v1") { "Unknown card version" }
-            val card = ContactCard(r.string(), PublicIdentity.read(r), r.strings(), r.long(), r.bytes())
-            require(card.isValid()) { "Contact card signature is invalid" }
+            val card = when (r.string()) {
+                "squeak-card-v2" -> ContactCard(r.string(), PublicIdentity.read(r), r.strings(), r.long(), r.long(), r.bytes())
+                // Codes made by beta 1 had no expiry; treat them as valid for a day after they were made.
+                "squeak-card-v1" -> {
+                    val name = r.string(); val id = PublicIdentity.read(r); val eps = r.strings(); val issued = r.long()
+                    ContactCard(name, id, eps, issued, issued + DEFAULT_TTL_MS, r.bytes(), version = 1)
+                }
+                else -> throw IllegalArgumentException("Unknown invite code version")
+            }
+            require(card.isValid()) { "This invite code was changed or damaged" }
             return card
         }
 
-        /** Parses and verifies; throws IllegalArgumentException for bad input. */
-        fun parse(text: String): ContactCard {
-            val t = text.trim()
-            require(t.startsWith(PREFIX)) { "Not a Squeaker contact card" }
-            return fromBytes(Crypto.unb64url(t.removePrefix(PREFIX)))
+        /**
+         * Parses an invite code someone pasted: verifies it and refuses expired ones.
+         * @throws ExpiredInviteException when it's too old, IllegalArgumentException when it's invalid.
+         */
+        fun parse(text: String, now: Long = System.currentTimeMillis()): ContactCard {
+            val t = text.trim().replace(Regex("\\s+"), "")
+            require(t.startsWith(PREFIX)) { "That's not a Squeaker invite code (they start with \"$PREFIX\")" }
+            val card = try {
+                fromBytes(Crypto.unb64url(t.removePrefix(PREFIX)))
+            } catch (e: ExpiredInviteException) {
+                throw e
+            } catch (e: Exception) {
+                throw IllegalArgumentException(e.message?.takeIf { it.startsWith("This invite") } ?: "That invite code is incomplete or damaged. Copy it again.")
+            }
+            if (card.isExpired(now)) throw ExpiredInviteException(card.displayName, card.expiresAt)
+            return card
         }
     }
 }
+
+/** An invite code that's past its expiry. The person who sent it should create a new one. */
+class ExpiredInviteException(val fromName: String, val expiredAt: Long) :
+    IllegalArgumentException("This invite code from $fromName has expired. Ask $fromName for a new one.")

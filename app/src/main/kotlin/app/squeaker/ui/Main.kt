@@ -9,7 +9,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.isTraySupported
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -49,16 +52,54 @@ fun main(args: Array<String>) {
         val state = rememberWindowState(size = DpSize(1320.dp, 840.dp), position = WindowPosition(Alignment.Center))
         var controller by remember { mutableStateOf<AppController?>(if (demo) DemoController() else null) }
         var service by remember { mutableStateOf<MessengerService?>(null) }
+        var visible by remember { mutableStateOf(true) }
+        var hintShown by remember { mutableStateOf(false) }
+        val brand = rememberBrand(BrandArt.MARK)
+
+        fun quit() {
+            service?.stop()
+            runCatching { service?.store?.db?.close() }
+            exitApplication()
+        }
+
+        // With "Keep running" on, closing the window only hides it: Squeaker stays in the tray so
+        // queued messages and files still reach friends when they come online.
+        val ctrl0 = controller
+        val inTray = ctrl0 != null && !demo && isTraySupported && ctrl0.settings.collectAsState().value.keepRunning
+        if (inTray) {
+            Tray(
+                icon = brand,
+                tooltip = "Squeaker",
+                onAction = { visible = true },
+                menu = {
+                    Item("Open Squeaker", onClick = { visible = true })
+                    Item("Quit Squeaker", onClick = { quit() })
+                },
+            )
+        }
 
         Window(
             onCloseRequest = {
-                service?.stop()
-                runCatching { service?.store?.db?.close() }
-                exitApplication()
+                if (inTray) {
+                    visible = false
+                    if (!hintShown) {
+                        hintShown = true
+                        runCatching {
+                            java.awt.SystemTray.getSystemTray().trayIcons.firstOrNull()?.displayMessage(
+                                "Squeaker is still running",
+                                "Messages to offline friends will still go out. Right-click the tray icon and choose Quit to close it.",
+                                java.awt.TrayIcon.MessageType.INFO,
+                            )
+                        }
+                    }
+                } else {
+                    quit()
+                }
             },
+            visible = visible,
             state = state,
             title = "Squeaker",
-            icon = rememberBrand(BrandArt.MARK),
+            icon = brand,
         ) {
             window.minimumSize = Dimension(1100, 700)
             val ctrl = controller
